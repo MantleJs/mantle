@@ -138,9 +138,14 @@ runs in four stages:
       exporter (names, attributes, parentage from params, request context, active span, and HTTP end to end, hook
       events, error status). README and the "Production APIs" guide. See "As built" under PRD spec 6.
 
-- [ ] **11. Health checks** _(PRD spec 7)_
+- [x] **11. Health checks** _(PRD spec 7)_
       `health()` plugin, `ping?()` on `knex`, `mongodb`, `dynamodb`, `supabase`; deployment guide updated.
       **Accept:** specs on all three HTTP transports; per-adapter `ping` specs.
+      **Done (2026-10-24):** `health()` + `runHealthChecks()` with unit specs (routes, pass/fail, timeouts, parallel
+      checks, error kept out of the body and logged); four shared conformance cases run by express, koa, and http;
+      `ping()` specs on real SQLite (knex) and mocked mongodb, dynamodb, and supabase clients. Mantle and adapter
+      READMEs, deployment guide (Cloud Run startup/liveness probes, Kubernetes), "Production APIs" guide. See "As
+      built" under PRD spec 7.
 
 ### Agent-native MCP
 

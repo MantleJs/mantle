@@ -372,6 +372,29 @@ bound into the request context, so internal calls made from hooks inherit them. 
 all-zero ID, version `ff`, more than 32 `tracestate` members — are dropped, never rejected: the request just starts a
 new trace. `parseTraceparent()`, `parseTracestate()`, and `resolveTraceHeaders()` are exported for custom transports.
 
+#### Health checks — `health()`
+
+```typescript
+import { health } from "@mantlejs/mantle";
+
+app.configure(express()).configure(health({ checks: { db: () => notes.ping() } }));
+```
+
+- `GET /health/live` → `200 { "status": "pass" }` whenever the process can answer. It runs no checks, so point
+  liveness probes here: a database outage then doesn't get every instance restarted.
+- `GET /health/ready` → `200` when every check passes, else `503`, with each check's result:
+  `{ "status": "fail", "checks": { "db": { "status": "fail", "durationMs": 1000, "error": "timeout" } } }`. Point
+  readiness or startup probes here.
+
+Checks run in parallel, each bounded by `timeoutMs` (default `1000`). A failed check reports only `"error"` or
+`"timeout"`, because driver messages can carry hostnames; the full error goes to the app's logger. The `knex`,
+`mongodb`, `dynamodb`, and `supabase` repositories implement the optional `Repository.ping()`, and any function that
+throws on failure works as a check. Options: `checks`, `timeoutMs`, and `path` (default `"/health"`).
+
+The endpoints are raw routes on `"http:router"`, not a service, so probes never run hooks, authentication, or rate
+limits. Configure `health()` after the transport and before `app.use()`, so a service registered at `health` can't
+shadow it.
+
 #### Instrumentation — `addInstrumentation()`
 
 `addInstrumentation(app, instrumentation)` observes every service call on the app — the seam

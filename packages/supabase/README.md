@@ -263,6 +263,17 @@ const app = mantle()
 
 ---
 
+## Health checks — `ping()`
+
+`ping()` sends a `HEAD` select of at most one primary key from the repository's table, for `health()` from
+`@mantlejs/mantle`. That checks the API, the database, and the key's access to the table without returning rows.
+
+```typescript
+app.configure(health({ checks: { db: () => notes.ping() } }));
+```
+
+---
+
 ## Types
 
 ```typescript

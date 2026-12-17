@@ -1,5 +1,6 @@
 import { conditional } from "./conditional.js";
 import { getContext } from "./context.js";
+import { health } from "./health.js";
 import { BadRequest, MantleError, NotFound, TooManyRequests } from "./errors.js";
 import type { ErrorFormat } from "./problem-details.js";
 import type { TrustProxy } from "./transport.js";
@@ -60,6 +61,20 @@ const FORWARDED_FOR = "198.51.100.9, 203.0.113.7";
  * mount routes when a service is registered.
  */
 export function registerTransportConformanceServices(app: MantleApplication): void {
+  // Two health() mounts: one ready, one with a failing check whose message must not reach the body.
+  app.configure(health({ path: "/conformance-health", checks: { ok: () => undefined } }));
+  app.configure(
+    health({
+      path: "/conformance-unhealthy",
+      checks: {
+        ok: async () => undefined,
+        db: () => {
+          throw new Error("connect ECONNREFUSED secret-db-host:5432");
+        },
+      },
+    }),
+  );
+
   app.use(
     "conformance-echo",
     {
@@ -406,6 +421,26 @@ export const TRANSPORT_CONFORMANCE_CASES: TransportConformanceCase[] = [
       body: { title: "Edited" },
     },
     expect: { status: 200, headers: { ETag: '"2"' }, body: { title: "Edited", version: 2 } },
+  },
+  {
+    name: "health(): /live is 200 pass",
+    request: { method: "GET", path: "/conformance-health/live" },
+    expect: { status: 200, contentType: "application/json", body: { status: "pass" } },
+  },
+  {
+    name: "health(): /ready is 200 pass when every check passes",
+    request: { method: "GET", path: "/conformance-health/ready" },
+    expect: { status: 200, body: { status: "pass" } },
+  },
+  {
+    name: "health(): /ready is 503 fail when a check fails, without the error's message",
+    request: { method: "GET", path: "/conformance-unhealthy/ready" },
+    expect: { status: 503, body: { status: "fail" }, bodyExcludes: "secret-db-host" },
+  },
+  {
+    name: "health(): /live stays 200 while a readiness check fails",
+    request: { method: "GET", path: "/conformance-unhealthy/live" },
+    expect: { status: 200, body: { status: "pass" } },
   },
   {
     name: "a valid traceparent and tracestate land on params and the request context",

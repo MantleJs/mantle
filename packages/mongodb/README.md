@@ -196,6 +196,17 @@ Extends `MongoRepository<T, D>` and implements `VectorRepository<T, D>` via Atla
 
 ---
 
+## Health checks — `ping()`
+
+`ping()` sends the server's `ping` command, for `health()` from `@mantlejs/mantle`. It needs no collection access; an
+unreachable server fails as `Unavailable`.
+
+```typescript
+app.configure(health({ checks: { db: () => notes.ping() } }));
+```
+
+---
+
 ## Types
 
 ```typescript

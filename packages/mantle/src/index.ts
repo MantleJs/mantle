@@ -10,6 +10,7 @@ export { addInstrumentation } from "./lib/instrumentation.js";
 export type { CallInstrumentation, HookPhase, ServiceInstrumentation } from "./lib/instrumentation.js";
 export * from "./lib/problem-details.js";
 export * from "./lib/conditional.js";
+export * from "./lib/health.js";
 export * from "./lib/transport-conformance.js";
 export * from "./lib/query-operators.js";
 export * from "./lib/query-fixtures.js";

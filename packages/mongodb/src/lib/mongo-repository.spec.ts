@@ -490,4 +490,23 @@ describe("MongoRepository", () => {
       expect(result?.id).toBe("custom-string-id");
     });
   });
+
+  describe("ping", () => {
+    function appWithCommand(command: ReturnType<typeof vi.fn>): MantleApplication {
+      const db = { collection: vi.fn(), command };
+      return { get: vi.fn((key: string) => (key === "mongoClient" ? {} : db)) } as unknown as MantleApplication;
+    }
+
+    it("sends the server's ping command", async () => {
+      const command = vi.fn().mockResolvedValue({ ok: 1 });
+      await expect(new TestRepo(appWithCommand(command)).ping()).resolves.toBeUndefined();
+      expect(command).toHaveBeenCalledWith({ ping: 1 });
+    });
+
+    it("maps an unreachable server to Unavailable", async () => {
+      const unreachable = Object.assign(new Error("Server selection timed out"), { name: "MongoServerSelectionError" });
+      const command = vi.fn().mockRejectedValue(unreachable);
+      await expect(new TestRepo(appWithCommand(command)).ping()).rejects.toBeInstanceOf(Unavailable);
+    });
+  });
 });

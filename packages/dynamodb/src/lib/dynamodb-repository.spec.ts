@@ -86,6 +86,23 @@ describe("DynamoDbRepository", () => {
     app = makeApp();
   });
 
+  describe("ping", () => {
+    it("describes the repository's table", async () => {
+      mockSend.mockResolvedValue({ Table: { TableStatus: "ACTIVE" } });
+      await expect(new UserRepo(app).ping()).resolves.toBeUndefined();
+      const command = mockSend.mock.calls[0]?.[0] as { constructor: { name: string }; input: unknown };
+      expect(command.constructor.name).toBe("DescribeTableCommand");
+      expect(command.input).toEqual({ TableName: "users" });
+    });
+
+    it("maps a missing table to NotFound and missing permission to Forbidden", async () => {
+      mockSend.mockRejectedValueOnce(Object.assign(new Error("Table not found"), { name: "ResourceNotFoundException" }));
+      await expect(new UserRepo(app).ping()).rejects.toBeInstanceOf(NotFound);
+      mockSend.mockRejectedValueOnce(Object.assign(new Error("denied"), { name: "AccessDeniedException" }));
+      await expect(new UserRepo(app).ping()).rejects.toBeInstanceOf(Forbidden);
+    });
+  });
+
   describe("constructor", () => {
     it("retrieves the DynamoDB client from app", () => {
       const repo = new UserRepo(app);

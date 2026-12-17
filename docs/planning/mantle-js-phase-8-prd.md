@@ -338,6 +338,20 @@ A `health()` plugin in `@mantlejs/mantle`, mounted via the `http:router` contrac
 **Accept:** specs on all three HTTP transports; per-adapter `ping` specs; deployment guide updated for Cloud Run
 liveness/readiness probes.
 
+**As built (2026-10-24):** as specified, with these decisions. *Errors in the body* are only `"error"` or
+`"timeout"`: driver messages (e.g. `connect ECONNREFUSED 10.0.0.5:5432`) carry hosts, and telling safe messages from
+unsafe ones isn't reliable, so the full message goes to the app's logger (`warn`, `component: "mantle:health"`).
+*Checks run in parallel*, each with its own timeout (default 1000 ms), so one probe takes at most about `timeoutMs`;
+a synchronous throw counts as a failure. `/live` runs no checks. Options are `checks`, `timeoutMs`, and `path`
+(default `/health`). *Pings:* knex `select 1` (`from dual` on Oracle); mongodb the `ping` command; dynamodb
+`DescribeTable` on the repository's table (no read capacity, but needs `dynamodb:DescribeTable`, chosen over a
+capacity-consuming `Scan`); supabase a `HEAD` select of one primary key (checks API, database, and table access). The
+transport specs are four cases in the shared conformance table, including one proving a failing check's message stays
+out of the body. The Cloud Run guidance maps `/ready` to the startup probe and `/live` to liveness, and warns
+against pointing liveness at `/ready`. **Not covered:** the responses carry no `Cache-Control: no-store` or
+`application/health+json`, since `HttpResponseLike` can't set headers; and readiness doesn't turn `503` while
+shutting down. Both are Phase 9 backlog.
+
 ### Part B — Agent-native MCP
 
 #### 8. Layered tool mode

@@ -303,6 +303,22 @@ describe("SupabaseRepository", () => {
     });
   });
 
+  describe("ping", () => {
+    it("HEAD-selects at most one primary key", async () => {
+      const query = makeQuery({});
+      fromMock.mockReturnValue(query);
+      await expect(repo.ping()).resolves.toBeUndefined();
+      expect(fromMock).toHaveBeenCalledWith("users");
+      expect(query["select"]).toHaveBeenCalledWith("id", { head: true });
+      expect(query["range"]).toHaveBeenCalledWith(0, 0);
+    });
+
+    it("throws a typed error when PostgREST reports one", async () => {
+      fromMock.mockReturnValue(makeQuery({ error: { code: "42501", message: "permission denied for table users" } }));
+      await expect(repo.ping()).rejects.toBeInstanceOf(Forbidden);
+    });
+  });
+
   // ── filter operators ───────────────────────────────────────────────────────
 
   describe("applyParams / filter operators", () => {

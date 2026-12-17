@@ -84,6 +84,46 @@ the client controls; use it only behind a proxy that overwrites the header. Gett
 direction (too high) lets clients spoof `params.ip`. Every response carries an `X-Request-Id`, and every log line carries the same
 `requestId`, so a failing request can be found in Cloud Logging from the ID the client saw.
 
+## Health checks
+
+`health()` from `@mantlejs/mantle` serves two probe endpoints, outside hooks, authentication, and rate limits:
+
+```typescript
+import { health } from "@mantlejs/mantle";
+
+app.configure(health({ checks: { db: () => notes.ping() } }));
+```
+
+- `/health/live` answers `200` whenever the process can respond.
+- `/health/ready` runs the checks in parallel (each limited to 1 second by default) and answers `200`, or `503` when
+  one fails.
+
+On Cloud Run, make `/health/ready` the **startup** probe, so an instance gets no traffic until it can reach its
+database, and `/health/live` the **liveness** probe:
+
+```yaml
+spec:
+  template:
+    spec:
+      containers:
+        - image: gcr.io/my-project/my-api
+          startupProbe:
+            httpGet:
+              path: /health/ready
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 12
+          livenessProbe:
+            httpGet:
+              path: /health/live
+            periodSeconds: 15
+```
+
+Don't point the liveness probe at `/health/ready`. During a database outage every instance would fail it at once and be
+restarted, which doesn't fix the database and drops requests that didn't need it. On Kubernetes, `/health/ready` is the
+`readinessProbe` (and `startupProbe`) and `/health/live` the `livenessProbe`. Keep each probe's timeout above
+`timeoutMs`.
+
 ## Graceful shutdown
 
 Call `app.teardown()` on `SIGTERM` so adapters close their connection pools before the instance is stopped —

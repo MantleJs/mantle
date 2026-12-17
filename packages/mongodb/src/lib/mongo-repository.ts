@@ -61,6 +61,15 @@ export abstract class MongoRepository<T extends Record<string, unknown>, D = Par
     };
   }
 
+  /** Readiness probe for `health()`: the server's `ping` command, which needs no collection access. */
+  async ping(): Promise<void> {
+    try {
+      await this.db.command({ ping: 1 });
+    } catch (err) {
+      throw this.wrapError(err);
+    }
+  }
+
   // ─── Repository implementation ────────────────────────────────────────────
 
   async findAll(params?: QueryParams): Promise<T[]> {

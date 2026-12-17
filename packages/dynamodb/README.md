@@ -279,6 +279,18 @@ Splits a where clause into a `KeyConditionExpression` and an optional `FilterExp
 
 ---
 
+### Health checks — `ping()`
+
+`ping()` sends `DescribeTable` for the repository's table, for `health()` from `@mantlejs/mantle`. It consumes no read
+capacity, but the role needs the `dynamodb:DescribeTable` permission. A missing table fails as `NotFound`, a missing
+permission as `Forbidden`.
+
+```typescript
+app.configure(health({ checks: { db: () => notes.ping() } }));
+```
+
+---
+
 ### Error mapping
 
 AWS SDK errors are translated to typed `MantleError` subclasses by exception name:
