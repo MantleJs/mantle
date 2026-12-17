@@ -1,5 +1,5 @@
 import type { MantleApplication, ServiceParams } from "@mantlejs/mantle";
-import { MantleError } from "@mantlejs/mantle";
+import { BadRequest, MantleError } from "@mantlejs/mantle";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import {
   CallToolRequestSchema,
@@ -14,7 +14,8 @@ import {
   UnsubscribeRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 import type { EventLog } from "./events.js";
-import type { ToolTable } from "./tools.js";
+import type { ToolCallOptions, ToolTable } from "./tools.js";
+import { IDEMPOTENCY_KEY_META } from "./tools.js";
 import type { McpOptions, McpToolContext } from "./types.js";
 
 const EVENTS_URI_PREFIX = "mantle://events/";
@@ -83,7 +84,11 @@ export function createMcpServer(context: McpServerContext, sessionParams: Servic
     }
     const { params } = freshContext();
     try {
-      const { result, note } = await entry.run((request.params.arguments ?? {}) as Record<string, unknown>, params);
+      const { result, note } = await entry.run(
+        (request.params.arguments ?? {}) as Record<string, unknown>,
+        params,
+        callOptions(request.params._meta),
+      );
       const structured =
         entry.outputSchema !== undefined && result !== null && typeof result === "object" && !Array.isArray(result)
           ? (result as Record<string, unknown>)
@@ -202,6 +207,16 @@ export function createMcpServer(context: McpServerContext, sessionParams: Servic
   }
 
   return server;
+}
+
+/** Per-call options from `tools/call` `_meta`. A non-string key is a `BadRequest`, reported as a tool error. */
+function callOptions(meta: Record<string, unknown> | undefined): ToolCallOptions {
+  const key = meta?.[IDEMPOTENCY_KEY_META];
+  if (key === undefined) return {};
+  if (typeof key !== "string") {
+    throw new BadRequest(`_meta["${IDEMPOTENCY_KEY_META}"] must be a string`);
+  }
+  return { idempotencyKey: key };
 }
 
 function toErrorMessage(error: unknown): string {

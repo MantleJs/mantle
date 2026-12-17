@@ -437,6 +437,17 @@ each method's JSDoc.
 
 **Accept:** end-to-end spec: agent retries a `create` with the same key → one record, replayed result.
 
+**As built (2026-12-16):** as specified, with these decisions. *Only single-method tools take the key:* generated
+tools and layered `call` copy `_meta["com.mantlejs/idempotencyKey"]` into `params.idempotencyKey`; app-authored tools
+and code mode's `execute` don't, since each can make several service calls and one key across different requests
+is the guard's 422. *Code mode* takes the key per call, as a trailing options argument on `create` and `patch` (both
+are guarded), and the declarations show `options?: { idempotencyKey?: string }` only on methods
+`describe().idempotentMethods` lists. *A non-string key* is a `BadRequest` tool error before dispatch; format checks
+stay with the guard, as for REST. *Descriptions:* guarded methods append `IDEMPOTENCY_KEY_NOTE` (exported with
+`IDEMPOTENCY_KEY_META`); code mode swaps it for its own wording. *Required-key hint:* `idempotency({ required: true })`
+now names the `_meta` key instead of the `Idempotency-Key` header when `params.provider` is `"mcp"`. `idempotency`
+became a test-only dependency of `mcp` and `mcp-code` (matrix and CLAUDE.md updated).
+
 #### 11. `createMcpTestClient()`
 
 Exported from `@mantlejs/mcp`. Connects the official SDK client to an app's MCP server over the SDK's in-memory

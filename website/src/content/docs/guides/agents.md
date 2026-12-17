@@ -47,6 +47,11 @@ custom methods conservatively destructive, and `create` becomes idempotent once
 Override them per method with `annotations: { articles: { remove: { destructiveHint: false } } }`; the hook
 pipeline still decides every call. See the [package page](/packages/mcp/#tool-annotations) for the full table.
 
+To make an agent's retries safe, guard the service with [`idempotency()`](/packages/idempotency/). The agent
+sends a key as `_meta["com.mantlejs/idempotencyKey"]` on `tools/call` (in code mode,
+`mantle.payments.create(data, { idempotencyKey })`), and a retry with the same key replays the first result instead
+of creating a second record. Guarded tools' descriptions tell the agent to do this.
+
 ## Layered mode
 
 With many services, one tool per method makes `tools/list` big: the agent pays for every schema before its first

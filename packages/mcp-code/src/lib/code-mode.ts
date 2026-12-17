@@ -3,7 +3,13 @@ import type { MantleError, ServiceParams } from "@mantlejs/mantle";
 import { BadRequest } from "@mantlejs/mantle";
 import type { McpCodeModeProvider, McpMethodRunner, McpToolDefinition } from "@mantlejs/mcp";
 import { combineAnnotations, createServiceMethodRunner, describeServiceMethod, resolveAgentScope } from "@mantlejs/mcp";
-import { buildApiModel, renderDeclarations, renderIndex, toToolArguments } from "./declarations.js";
+import {
+  buildApiModel,
+  idempotencyKeyArgument,
+  renderDeclarations,
+  renderIndex,
+  toToolArguments,
+} from "./declarations.js";
 import { quickJsExecutor } from "./quickjs-executor.js";
 import { stripTypes, supportsTypeScript } from "./strip-types.js";
 import type { CodeBridge, CodeExecutor, CodeLimits } from "./types.js";
@@ -180,10 +186,13 @@ export function codeMode(options: CodeModeOptions = {}): McpCodeModeProvider {
                 throw new BadRequest(`'${path}.${method}' is not part of the mantle API`);
               }
               // Fresh params per call — hooks may mutate them, and calls must not bleed into each other.
+              // An idempotency key comes only from this call's own options argument, never the session.
+              const idempotencyKey = idempotencyKeyArgument(method, callArgs);
               const params: ServiceParams = {
                 ...ctx.params,
                 headers: { ...ctx.params.headers },
                 mcp: { ...metadata },
+                ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
               };
               const { result, note } = await runner(toToolArguments(method, callArgs), params);
               if (note !== undefined) notes.push(`${path}.${method}: ${note}`);

@@ -67,6 +67,26 @@ mcp({
 
 Overrides merge over the defaults; naming a path or method the expose map doesn't expose fails the boot. Layered mode's `describe_service` returns the same annotations per method, and code mode renders them as JSDoc tags. Tools that reach several methods (layered `call`, code mode's `execute`) take the riskiest method's hints (`combineAnnotations()`): read-only only if every exposed method is. App-authored tools list `annotations` as given. Annotations are hints only: the hook pipeline still decides every call.
 
+### Idempotency keys
+
+An agent retrying a call after a timeout shouldn't create a second record. Register [`@mantlejs/idempotency`](../idempotency/README.md)'s `idempotency()` hooks on the service, and the agent sends a key in the `tools/call` request's `_meta`:
+
+```json
+{
+  "method": "tools/call",
+  "params": {
+    "name": "payments_create",
+    "arguments": { "data": { "amount": 42 } },
+    "_meta": { "com.mantlejs/idempotencyKey": "6f1c…" }
+  }
+}
+```
+
+- Generated tools and layered `call` copy the key into `params.idempotencyKey`, where the guard reserves it: a retry with the same key replays the first result instead of running twice, and the same key with a different request is `Unprocessable` (422). The prefix is reverse-DNS, as the MCP spec asks of `_meta` keys (`IDEMPOTENCY_KEY_META`).
+- Guarded methods' descriptions (tool mode and `describe_service`) tell the agent to send a key and reuse it on retry (`IDEMPOTENCY_KEY_NOTE`), and their `idempotentHint` is true (see [Tool annotations](#tool-annotations)). With `idempotency({ required: true })`, a keyless MCP call gets a `BadRequest` whose hint names the `_meta` key.
+- A non-string key is a `BadRequest` tool error; nothing dispatches.
+- App-authored tools don't get the key: they can make several service calls, and one key across different requests would be rejected. Code mode takes a key per call instead: `mantle.payments.create(data, { idempotencyKey })` (see [`@mantlejs/mcp-code`](../mcp-code/README.md)).
+
 ### Hook-pipeline dispatch
 
 Every tool call goes through `service.dispatch()` — the same entry point the HTTP transports use — with `params.provider = "mcp"`. Hooks can therefore apply agent-specific policy:

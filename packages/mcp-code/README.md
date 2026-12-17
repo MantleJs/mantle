@@ -100,6 +100,7 @@ The same module (for the session) is served as the **`mantle://code/api.d.ts`** 
 - **Operators match the adapter.** The `where` type offers exactly the operators the repository's `describe().capabilities.operators` reports.
 - **Paths are keys, verbatim.** `mantle.articles`, `mantle["blog-posts"]`, `mantle["admin/reports"]` — no aliasing, so there's never a collision or a renamed path to guess.
 - **Hints as JSDoc tags.** `@readOnly`, `@destructive`, and `@idempotent` mirror the [tool annotations](../mcp/README.md#tool-annotations) tool mode lists for the same method, overrides and idempotency guards included. `search_api` is annotated read-only; `execute` carries the riskiest exposed method's hints (read-only only when every exposed method is).
+- **Idempotency keys.** On a method [`idempotency()`](../idempotency/README.md) guards, `create(data, { idempotencyKey })` and `patch(id, data, { idempotencyKey })` send the key for that one call (`params.idempotencyKey`), so a script can retry a create safely; the declarations show the `options` argument only on guarded methods. A key never applies to the script's other calls, and a key sent in `execute`'s own `_meta` is ignored.
 - **Signatures:** `find(query?)`, `get(id, query?)`, `remove(id, query?)`, `create(data)`, `update(id, data)`, `patch(id, data)`, custom methods `(data?)` — the same argument objects tool mode takes, positionally.
 
 ### `execute({ code })`

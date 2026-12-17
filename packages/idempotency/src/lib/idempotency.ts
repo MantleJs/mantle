@@ -91,7 +91,9 @@ export function idempotency(options: IdempotencyOptions): IdempotencyHooks {
         `'${context.method}' on '${context.path}' requires an Idempotency-Key`,
         undefined,
         undefined,
-        "Send an Idempotency-Key header with a unique value (e.g. a UUID), and reuse it when retrying this request.",
+        context.params.provider === "mcp"
+          ? 'Send a unique key (e.g. a UUID) as _meta["com.mantlejs/idempotencyKey"] on the tools/call request, and reuse it when retrying.'
+          : "Send an Idempotency-Key header with a unique value (e.g. a UUID), and reuse it when retrying this request.",
       );
     }
     if (!KEY_PATTERN.test(key)) {

@@ -1,7 +1,7 @@
 import type { CapabilityScope } from "@mantlejs/mantle";
-import { matchesCapabilityScope } from "@mantlejs/mantle";
+import { BadRequest, matchesCapabilityScope } from "@mantlejs/mantle";
 import type { McpExposedService, McpQueryOptions, McpToolAnnotations } from "@mantlejs/mcp";
-import { describeServiceMethod, toolName } from "@mantlejs/mcp";
+import { IDEMPOTENCY_KEY_NOTE, describeServiceMethod, toolName } from "@mantlejs/mcp";
 import { jsDoc, propertyKey, schemaToTs } from "./schema-to-ts.js";
 
 type JsonObject = Record<string, unknown>;
@@ -23,6 +23,36 @@ const CUSTOM_PARAMETERS: readonly string[] = ["data"];
 
 export function methodParameters(method: string): readonly string[] {
   return METHOD_PARAMETERS[method] ?? CUSTOM_PARAMETERS;
+}
+
+/**
+ * Methods whose bridged call takes a trailing `{ idempotencyKey }` options argument — the ones
+ * `idempotency()` guards. The key reaches `params.idempotencyKey` for that one call only.
+ */
+const KEYED_METHODS = new Set(["create", "patch"]);
+
+const CODE_IDEMPOTENCY_NOTE =
+  "Pass { idempotencyKey } as the last argument (a unique key, e.g. a UUID), and reuse it when retrying: a retry replays the first result instead of running twice.";
+
+/**
+ * The `{ idempotencyKey }` options argument of a bridged `create`/`patch` call, after its positional
+ * arguments — e.g. `mantle.payments.create(data, { idempotencyKey })`. Undefined when absent.
+ */
+export function idempotencyKeyArgument(method: string, args: unknown[]): string | undefined {
+  if (!KEYED_METHODS.has(method)) return undefined;
+  const options = args[methodParameters(method).length];
+  if (options === undefined || options === null) return undefined;
+  const key = typeof options === "object" ? (options as { idempotencyKey?: unknown }).idempotencyKey : options;
+  if (key === undefined) return undefined;
+  if (typeof options !== "object" || typeof key !== "string") {
+    throw new BadRequest(
+      `${method}() options must be { idempotencyKey: string }`,
+      undefined,
+      undefined,
+      `e.g. mantle.<path>.${method}(${methodParameters(method).join(", ")}, { idempotencyKey: "<uuid>" })`,
+    );
+  }
+  return key;
 }
 
 /** `mantle.users.find(q)` → the tool-mode arguments `{ query: q }`. */
@@ -132,14 +162,14 @@ export function buildApiModel(services: McpExposedService[], limits: Required<Mc
 
     const methods = service.methods.map((method): MethodModel => {
       const schema = schemaOf(method);
-      const description = schema.description.replace(
-        toolName(service.path, "patch"),
-        `mantle${accessor(service.path)}.patch()`,
-      );
+      const description = schema.description
+        .replace(toolName(service.path, "patch"), `mantle${accessor(service.path)}.patch()`)
+        .replace(IDEMPOTENCY_KEY_NOTE, CODE_IDEMPOTENCY_NOTE);
+      const keyed = KEYED_METHODS.has(method) && service.descriptor.idempotentMethods?.includes(method) === true;
       const tags = annotationTags(schema.annotations);
       return {
         method,
-        declaration: `${jsDoc(tags ? `${description}\n${tags}` : description, "    ")}    ${propertyKey(method)}${signature(method, types)};`,
+        declaration: `${jsDoc(tags ? `${description}\n${tags}` : description, "    ")}    ${propertyKey(method)}${signature(method, types, keyed)};`,
       };
     });
 
@@ -171,7 +201,10 @@ function annotationTags(annotations: McpToolAnnotations): string {
 function signature(
   method: string,
   types: { record: string; query: string; idQuery: string; data: string; patch: string },
+  keyed = false,
 ): string {
+  // Guarded methods show the options argument the bridge reads the idempotency key from.
+  const options = keyed ? ", options?: { idempotencyKey?: string }" : "";
   switch (method) {
     case "find":
       return `(query?: ${types.query}): Promise<${types.record}[] | Paginated<${types.record}>>`;
@@ -179,11 +212,11 @@ function signature(
     case "remove":
       return `(id: Id, query?: ${types.idQuery}): Promise<${types.record}>`;
     case "create":
-      return `(data: ${types.data}): Promise<${types.record}>`;
+      return `(data: ${types.data}${options}): Promise<${types.record}>`;
     case "update":
       return `(id: Id, data: ${types.data}): Promise<${types.record}>`;
     case "patch":
-      return `(id: Id, data: ${types.patch}): Promise<${types.record}>`;
+      return `(id: Id, data: ${types.patch}${options}): Promise<${types.record}>`;
     default:
       return `(data?: Record<string, unknown>): Promise<unknown>`;
   }

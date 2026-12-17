@@ -1,5 +1,7 @@
 import type { HookContext, MantleApplication, ServiceParams } from "@mantlejs/mantle";
 import { BadRequest, RepositoryService, mantle } from "@mantlejs/mantle";
+import type { IdempotencyRecord } from "@mantlejs/idempotency";
+import { idempotency } from "@mantlejs/idempotency";
 import { MemoryRepository } from "@mantlejs/memory";
 import type { McpOptions, McpServerFactory } from "@mantlejs/mcp";
 import { mcp } from "@mantlejs/mcp";
@@ -286,6 +288,71 @@ describe("codeMode() — execute", () => {
     const client = await connect(buildApp({ codeMode: { limits: { maxCalls: 1 } } }));
     const error = await executeError(client, "await mantle.authors.find(); await mantle.authors.find();");
     expect(error).toMatchObject({ name: "CodeLimitExceeded" });
+  });
+});
+
+describe("codeMode() — idempotency keys", () => {
+  // PRD spec 10: `mantle.<path>.create(data, { idempotencyKey })` reaches a real idempotency() guard.
+  function buildGuardedApp() {
+    const app = mantle();
+    app.configure(
+      mcp({ services: { payments: ["find", "create", "patch"] }, transport: "stdio", codeMode: codeMode() }),
+    );
+    const payments = new MemoryRepository<{ id?: string; amount: number }>();
+    app.use("payments", new RepositoryService(payments), {});
+    const guard = idempotency({ store: new MemoryRepository<IdempotencyRecord>({ timestamps: false }) });
+    app.service("payments").hooks({
+      before: { all: [guard.before] },
+      after: { all: [guard.after] },
+      error: { all: [guard.error] },
+    });
+    return { app, payments };
+  }
+
+  it("replays a retried create with the same key: one record, the first result", async () => {
+    const { app, payments } = buildGuardedApp();
+    const client = await connect(app);
+    const report = await execute(
+      client,
+      `const a = await mantle.payments.create({ amount: 5 }, { idempotencyKey: "k1" });
+       const b = await mantle.payments.create({ amount: 5 }, { idempotencyKey: "k1" });
+       const c = await mantle.payments.create({ amount: 5 });
+       return [a.id === b.id, a.id === c.id];`,
+    );
+    expect(report.result).toEqual([true, false]);
+    expect(await payments.count()).toBe(2);
+  });
+
+  it("scopes a key to its own call: the script's other calls never inherit it", async () => {
+    const { app, payments } = buildGuardedApp();
+    const report = await execute(
+      await connect(app),
+      `await mantle.payments.create({ amount: 1 }, { idempotencyKey: "k1" });
+       await mantle.payments.create({ amount: 2 });
+       return (await mantle.payments.find()).total;`,
+    );
+    expect(report.result).toBe(2);
+    expect(await payments.count()).toBe(2);
+  });
+
+  it("rejects a malformed options argument with a catchable BadRequest", async () => {
+    const { app } = buildGuardedApp();
+    const report = await execute(
+      await connect(app),
+      `try { await mantle.payments.create({ amount: 1 }, "k1"); } catch (e) { return [e.name, e.hint]; }`,
+    );
+    expect(report.result).toEqual(["BadRequest", 'e.g. mantle.<path>.create(data, { idempotencyKey: "<uuid>" })']);
+  });
+
+  it("declares the options argument and the key note on guarded methods only", async () => {
+    const client = await connect(buildGuardedApp().app);
+    const response = await call(client, "search_api", { paths: ["payments"] });
+    const declarations = response.content[0]?.text ?? "";
+    expect(declarations).toContain("create(data: PaymentsData, options?: { idempotencyKey?: string })");
+    expect(declarations).toContain("patch(id: Id, data: PaymentsPatch, options?: { idempotencyKey?: string })");
+    expect(declarations).toContain("Pass { idempotencyKey } as the last argument");
+    expect(declarations).not.toContain("_meta");
+    expect(declarations).toMatch(/find\(query\?: PaymentsQuery\)/);
   });
 });
 

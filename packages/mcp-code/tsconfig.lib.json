@@ -11,6 +11,9 @@
   "include": ["src/**/*.ts"],
   "references": [
     {
+      "path": "../idempotency/tsconfig.lib.json"
+    },
+    {
       "path": "../memory/tsconfig.lib.json"
     },
     {
