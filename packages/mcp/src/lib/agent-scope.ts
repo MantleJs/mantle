@@ -19,11 +19,13 @@ function bearerToken(headers: ServiceParams["headers"]): string | undefined {
 
 /**
  * The capability scope of the session's agent token, when the session authenticated with one —
- * used only to narrow which methods the typed API *shows*. Session params don't carry
+ * used only to narrow what a session is *shown* (layered mode's `list_services`/`describe_service`,
+ * code mode's typed API). Session params don't carry
  * `HookContext.agent` (it's set inside the hook pipeline by `authorizeAgent()`), so the token is
  * read from `params.headers.authorization` and verified with the app's auth engine, exactly as
  * `authorizeAgent()` does. Any failure — no engine, no/invalid/revoked token, not an agent token —
- * returns `undefined` (show the full exposed API); enforcement stays with the hooks.
+ * returns `undefined` (show the full exposed API); enforcement stays with the hooks. Exported so a
+ * code-mode provider narrows by exactly the same rule.
  */
 export async function resolveAgentScope(
   app: MantleApplication,

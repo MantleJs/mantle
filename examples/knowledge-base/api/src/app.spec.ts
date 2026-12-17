@@ -94,6 +94,47 @@ describe("knowledge-base-api bootstrap", () => {
     });
   });
 
+  it("serves MCP layered mode at /mcp-layered: three tools, a smaller tools/list, the same schemas", async () => {
+    await withServer(async (baseUrl) => {
+      const rpc = async (path: string, method: string, params: Record<string, unknown>) => {
+        const res = await fetch(`${baseUrl}${path}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+        });
+        expect(res.status).toBe(200);
+        const text = await res.text();
+        return { bytes: text.length, body: JSON.parse(text) as { result?: Record<string, unknown> } };
+      };
+      type Tool = { name: string; description: string; inputSchema: unknown };
+
+      const eager = await rpc("/mcp", "tools/list", {});
+      const layered = await rpc("/mcp-layered", "tools/list", {});
+      const eagerTools = eager.body.result?.["tools"] as Tool[];
+      expect((layered.body.result?.["tools"] as Tool[]).map((t) => t.name)).toEqual([
+        "list_services",
+        "describe_service",
+        "call",
+      ]);
+      // The README's "eager vs layered" figures come from here.
+      expect(eagerTools).toHaveLength(9);
+      expect(layered.bytes).toBeLessThan(eager.bytes / 2);
+
+      const listed = await rpc("/mcp-layered", "tools/call", { name: "list_services", arguments: {} });
+      const content = (listed.body.result?.["content"] as Array<{ text: string }>)[0]?.text ?? "{}";
+      const services = (JSON.parse(content) as { services: Array<{ path: string; methods: string[] }> }).services;
+      expect(services.map((s) => s.path)).toEqual(["articles", "search", "comments", "activity"]);
+
+      const described = await rpc("/mcp-layered", "tools/call", {
+        name: "describe_service",
+        arguments: { path: "articles", methods: ["find"] },
+      });
+      const describedText = (described.body.result?.["content"] as Array<{ text: string }>)[0]?.text ?? "{}";
+      const find = (JSON.parse(describedText) as { methods: Array<{ inputSchema: unknown }> }).methods[0];
+      expect(find?.inputSchema).toEqual(eagerTools.find((t) => t.name === "articles_find")?.inputSchema);
+    });
+  });
+
   it("serves MCP code mode at /mcp-code: two tools, a typed API, and a working sandbox", async () => {
     await withServer(async (baseUrl) => {
       const rpc = async (method: string, params: Record<string, unknown>) => {

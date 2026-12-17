@@ -160,8 +160,8 @@ function validateOptions(options: McpOptions): void {
   validateResourceDefinitions(options.resources ?? [], new Set<string>(), "custom MCP resource");
 
   const mode = options.mode as unknown;
-  if (mode !== undefined && mode !== "tools" && mode !== "code" && mode !== "both") {
-    throw new BadRequest(`mcp() mode must be "tools", "code", or "both", got '${String(mode)}'`);
+  if (mode !== undefined && mode !== "tools" && mode !== "layered" && mode !== "code" && mode !== "both") {
+    throw new BadRequest(`mcp() mode must be "tools", "layered", "code", or "both", got '${String(mode)}'`);
   }
   if (options.codeMode !== undefined && typeof options.codeMode.build !== "function") {
     throw new BadRequest("mcp() codeMode must be a code-mode provider with a build() function");

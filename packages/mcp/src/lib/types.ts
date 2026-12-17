@@ -68,11 +68,13 @@ export interface McpQueryOptions {
 
 /**
  * Which tool surface the server lists. `"tools"`: one generated tool per exposed method.
+ * `"layered"`: three tools — `list_services`, `describe_service`, `call` — that reach the same
+ * methods on demand, so `tools/list` stays small however many services are exposed.
  * `"code"`: the generated per-method tools are suppressed and the `codeMode` provider's
- * tools/resources take their place. `"both"`: the union. App-authored `tools`, `resources`,
+ * tools/resources take their place. `"both"`: tools + code. App-authored `tools`, `resources`,
  * `prompts`, and event resources are registered in every mode.
  */
-export type McpMode = "tools" | "code" | "both";
+export type McpMode = "tools" | "layered" | "code" | "both";
 
 /** One expose-map entry after resolution — what a code-mode provider builds its API from. */
 export interface McpExposedService {
@@ -143,7 +145,8 @@ export interface McpOptions {
   /** find() result guardrails. @default { defaultLimit: 25, maxLimit: 100 } */
   query?: McpQueryOptions;
   /**
-   * Tool surface. `"code"`/`"both"` require `codeMode` (`BadRequest` otherwise).
+   * Tool surface. `"code"`/`"both"` require `codeMode` (`BadRequest` otherwise); `"tools"` and
+   * `"layered"` ignore it.
    * @default "code" when `codeMode` is set, `"tools"` otherwise
    */
   mode?: McpMode;

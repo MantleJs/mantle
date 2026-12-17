@@ -149,10 +149,15 @@ runs in four stages:
 
 ### Agent-native MCP
 
-- [ ] **12. Layered tool mode** _(PRD spec 8)_
+- [x] **12. Layered tool mode** _(PRD spec 8)_
       `mode: "layered"` with `list_services`, `describe_service`, `call`.
       **Accept:** per-tool specs; scope-filter spec; three-way equivalence spec; eager vs layered `tools/list` size
       in the README.
+      **Done (2026-12-16):** `layered.spec.ts` (per tool, schemas equal to tool mode's, bad-args errors equal to tool
+      mode's, agent-scope narrowing with real `authorizeAgent()`); REST/tools/layered in
+      `hook-pipeline-equivalence.spec.ts` and tools/layered/code in `mcp-code`'s `code-mode-security.spec.ts`;
+      knowledge-base `/mcp-layered` endpoint with a size spec (8,771 → 1,661 bytes). mcp and knowledge-base
+      READMEs, agents guide. See "As built" under PRD spec 8.
 
 - [ ] **13. Tool annotations** _(PRD spec 9)_
       **Accept:** table-driven spec; override spec; code-mode declarations snapshot updated.

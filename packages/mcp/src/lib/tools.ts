@@ -1,5 +1,6 @@
 import type { MantleApplication, Paginated, ServiceDescriptor, ServiceParams } from "@mantlejs/mantle";
 import { BadRequest, NotFound } from "@mantlejs/mantle";
+import { buildLayeredTools } from "./layered.js";
 import { buildQuerySchema } from "./query-schema.js";
 import type {
   McpExposedService,
@@ -77,12 +78,16 @@ export function buildToolTable(app: MantleApplication, options: McpOptions, regi
     const descriptor = describeService(app, path);
     const methods = resolveMethods(descriptor, methodsSpec);
     exposed.push({ path, methods, descriptor });
-    // Code mode replaces the per-method tools — the expose map still governs what the provider sees.
-    if (mode === "code") continue;
+    // Code and layered mode replace the per-method tools — the expose map still governs what they see.
+    if (mode === "code" || mode === "layered") continue;
     for (const method of methods) {
       const entry = buildServiceTool(app, descriptor, method, limits);
       tools.set(entry.name, entry);
     }
+  }
+
+  if (mode === "layered") {
+    for (const entry of buildLayeredTools(app, exposed, limits)) tools.set(entry.name, entry);
   }
 
   for (const definition of options.tools ?? []) {
@@ -98,7 +103,7 @@ export function buildToolTable(app: MantleApplication, options: McpOptions, regi
   }
 
   const providerResources: McpResourceDefinition[] = [];
-  if (options.codeMode !== undefined && mode !== "tools") {
+  if (options.codeMode !== undefined && (mode === "code" || mode === "both")) {
     const surface = options.codeMode.build({ app, services: exposed, query: limits });
     for (const definition of surface.tools) {
       validateToolDefinition(definition, "code-mode provider tool");
@@ -388,10 +393,67 @@ function buildServiceTool(
   method: string,
   limits: FindLimits,
 ): ToolEntry {
+  const schema = describeServiceMethod(descriptor, method, limits);
+  const run = createServiceMethodRunner(app, descriptor, method, limits);
   return {
-    ...describeServiceMethod(descriptor, method, limits),
-    run: createServiceMethodRunner(app, descriptor, method, limits),
+    ...schema,
+    run: (args, params) => {
+      validateToolArgs(schema.inputSchema, args, `${descriptor.path}.${method}`);
+      return run(args, params);
+    },
   };
+}
+
+const JSON_TYPE_CHECKS: Record<string, (value: unknown) => boolean> = {
+  object: (value) => value !== null && typeof value === "object" && !Array.isArray(value),
+  array: Array.isArray,
+  string: (value) => typeof value === "string",
+  number: (value) => typeof value === "number" && Number.isFinite(value),
+  integer: Number.isInteger,
+  boolean: (value) => typeof value === "boolean",
+  null: (value) => value === null,
+};
+
+/**
+ * Top-level check of tool arguments against a generated input schema: an object, every
+ * `required` key present, no unknown key when `additionalProperties: false`, and each
+ * property's JSON `type`. Deeper checks (the record's own fields) are the service's job — its
+ * schema-validation hooks run for every caller. Tool mode and layered `call` both run this
+ * first, so a malformed call gets the same `BadRequest` whichever surface it came through.
+ * `label` names the method, e.g. "users.get".
+ */
+export function validateToolArgs(schema: JsonObject, args: unknown, label: string): void {
+  const problems: string[] = [];
+  if (!JSON_TYPE_CHECKS["object"]?.(args)) {
+    problems.push("arguments must be an object");
+  } else {
+    const values = args as JsonObject;
+    const properties = (schema["properties"] ?? {}) as Record<string, { type?: unknown }>;
+    for (const key of (schema["required"] ?? []) as string[]) {
+      if (values[key] === undefined) problems.push(`missing required '${key}'`);
+    }
+    for (const [key, value] of Object.entries(values)) {
+      const property = properties[key];
+      if (property === undefined) {
+        if (schema["additionalProperties"] === false) problems.push(`unknown argument '${key}'`);
+        continue;
+      }
+      if (value === undefined || property.type === undefined) continue;
+      const types = (Array.isArray(property.type) ? property.type : [property.type]) as string[];
+      if (!types.some((type) => JSON_TYPE_CHECKS[type]?.(value) ?? true)) {
+        problems.push(`'${key}' must be ${types.join(" or ")}`);
+      }
+    }
+  }
+  if (problems.length > 0) {
+    const allowed = Object.keys((schema["properties"] ?? {}) as JsonObject);
+    throw new BadRequest(
+      `Invalid arguments for ${label}: ${problems.join("; ")}`,
+      { problems },
+      undefined,
+      allowed.length > 0 ? `Arguments: ${allowed.join(", ")}.` : undefined,
+    );
+  }
 }
 
 function buildCustomTool(app: MantleApplication, definition: McpToolDefinition): ToolEntry {

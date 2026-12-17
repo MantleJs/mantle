@@ -15,7 +15,7 @@ import { codeMode } from "./code-mode.js";
 /**
  * Phase 7 PRD spec 5 / checklist item 6: code mode keeps @mantlejs/mcp's no-bypass guarantee.
  * Every case runs through real transports — HTTP REST, MCP tool mode, and MCP code mode on one
- * app (`mode: "both"`) — with real `authenticate("jwt")`, `authorizeAgent()`, and `auditLog()`
+ * app (`mode: "both"`), plus MCP layered mode on a second endpoint (Phase 8 PRD spec 8) — with real `authenticate("jwt")`, `authorizeAgent()`, and `auditLog()`
  * hooks. Sandbox escape and limit behavior is covered by the executor conformance suite
  * (quickjs-executor.spec.ts); here the boundary is checked end to end through `execute`.
  */
@@ -59,6 +59,30 @@ async function tool(
   return { isError: json.result?.isError === true, body: name === "search_api" ? text : JSON.parse(text) };
 }
 
+/** The same call through layered mode's `call` tool, mounted at /mcp-layered. */
+async function layeredCall(
+  app: MantleApplication,
+  path: string,
+  method: string,
+  args: Record<string, unknown>,
+  headers: Record<string, string> = {},
+): Promise<{ isError: boolean; body: unknown }> {
+  const response = await app.get<FetchHandler>("fetchHandler")(
+    new Request("http://localhost/mcp-layered", {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "call", arguments: { path, method, args } },
+      }),
+    }),
+  );
+  const json = (await response.json()) as JsonRpcResponse;
+  return { isError: json.result?.isError === true, body: JSON.parse(json.result?.content?.[0]?.text ?? "null") };
+}
+
 async function execute(
   app: MantleApplication,
   code: string,
@@ -67,7 +91,7 @@ async function execute(
   return tool(app, "execute", { code }, headers);
 }
 
-describe("hook-pipeline equivalence: HTTP vs MCP tool mode vs MCP code mode", () => {
+describe("hook-pipeline equivalence: HTTP vs MCP tool, layered, and code mode", () => {
   const FAKE_ENGINE = {
     verifyJwt(token: string): Record<string, unknown> {
       if (token === "admin-token") return { sub: "1", role: "admin" };
@@ -82,6 +106,7 @@ describe("hook-pipeline equivalence: HTTP vs MCP tool mode vs MCP code mode", ()
     const app = mantle();
     app.configure(http());
     app.configure(mcp({ services: { articles: true }, transport: "http", mode: "both", codeMode: codeMode() }));
+    app.configure(mcp({ services: { articles: true }, transport: "http", path: "/mcp-layered", mode: "layered" }));
     app.set("auth", FAKE_ENGINE);
     app.use("articles", new RepositoryService<Article>(new MemoryRepository<Article>().seed(SEED)), {});
     app.service("articles").hooks({
@@ -112,11 +137,13 @@ describe("hook-pipeline equivalence: HTTP vs MCP tool mode vs MCP code mode", ()
 
     expect((await rest(app, "/articles")).status).toBe(401);
     const viaTool = await tool(app, "articles_find", {});
+    const viaLayered = await layeredCall(app, "articles", "find", {});
     const viaCode = await execute(app, SCRIPT);
 
     expect(viaTool).toMatchObject({ isError: true, body: { name: "NotAuthenticated", code: 401 } });
+    expect(viaLayered).toEqual(viaTool);
     expect(viaCode).toMatchObject({ isError: true, body: { name: "NotAuthenticated", code: 401 } });
-    expect(observations).toEqual([]); // authenticate("jwt") rejected all three before the next hook
+    expect(observations).toEqual([]); // authenticate("jwt") rejected every channel before the next hook
   });
 
   it("rejects with 403 (wrong role) identically on all three channels, at the same hook", async () => {
@@ -125,10 +152,12 @@ describe("hook-pipeline equivalence: HTTP vs MCP tool mode vs MCP code mode", ()
     const headers = { authorization: "Bearer member-token" };
 
     expect((await rest(app, "/articles", headers)).status).toBe(403);
-    expect(await tool(app, "articles_find", {}, headers)).toMatchObject({
+    const viaTool = await tool(app, "articles_find", {}, headers);
+    expect(viaTool).toMatchObject({
       isError: true,
       body: { name: "Forbidden", code: 403, message: "Admin role required" },
     });
+    expect(await layeredCall(app, "articles", "find", {}, headers)).toEqual(viaTool);
     expect(await execute(app, SCRIPT, headers)).toMatchObject({
       isError: true,
       body: { name: "Forbidden", code: 403, message: "Admin role required" },
@@ -145,6 +174,7 @@ describe("hook-pipeline equivalence: HTTP vs MCP tool mode vs MCP code mode", ()
     expect(observations.map((o) => [o.provider, o.mode])).toEqual([
       ["http", undefined],
       ["mcp", undefined],
+      ["mcp", "layered"],
       ["mcp", "code"],
       ["mcp", "code"],
     ]);
@@ -157,13 +187,15 @@ describe("hook-pipeline equivalence: HTTP vs MCP tool mode vs MCP code mode", ()
 
     const viaRest = (await (await rest(app, "/articles", headers)).json()) as { data: Article[] };
     const viaTool = await tool(app, "articles_find", {}, headers);
+    const viaLayered = await layeredCall(app, "articles", "find", {}, headers);
     const viaCode = await execute(app, SCRIPT, headers);
 
     expect(viaTool.isError).toBe(false);
+    expect(viaLayered).toEqual(viaTool);
     expect(viaCode.isError).toBe(false);
     expect((viaTool.body as { data: Article[] }).data).toEqual(viaRest.data);
     expect(((viaCode.body as CodeExecutionReport).result as { data: Article[] }).data).toEqual(viaRest.data);
-    expect(observations.map((o) => o.provider)).toEqual(["http", "mcp", "mcp"]);
+    expect(observations.map((o) => o.provider)).toEqual(["http", "mcp", "mcp", "mcp"]);
   });
 });
 

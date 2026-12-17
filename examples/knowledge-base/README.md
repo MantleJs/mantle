@@ -116,6 +116,23 @@ curl -s http://localhost:3030/mcp -H 'content-type: application/json' \
 Lists `articles_find`, `articles_get`, `articles_create`, `articles_update`, `search_similar`,
 `comments_find`, `comments_get`, `activity_find`, `activity_get` — never anything under `users_*`.
 
+## MCP layered mode
+
+The same expose map is served in **layered mode** at `/mcp-layered`: three tools instead of nine.
+The agent calls `list_services` for the paths and method names, `describe_service` for the input
+schemas of what it needs, and `call` to run a method through the same runner and hooks as `/mcp`.
+`tools/list` is 1,661 bytes here against 8,771 at `/mcp`.
+
+```bash
+curl -s http://localhost:3030/mcp-layered -H 'content-type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_services","arguments":{}}}' \
+  | jq -r '.result.content[0].text | fromjson'
+
+curl -s http://localhost:3030/mcp-layered -H 'content-type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"call","arguments":{"path":"articles","method":"find","args":{"query":{"limit":3}}}}}' \
+  | jq -r '.result.content[0].text | fromjson'
+```
+
 ## MCP code mode
 
 The same services are also served read-only in **code mode** ([`@mantlejs/mcp-code`](../../packages/mcp-code/README.md))
