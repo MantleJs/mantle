@@ -48,3 +48,6 @@ Full spec: [Phase 7 backlog, item 2](./mantle-js-phase-7-backlog.md).
 - Log lines inside an `otel()` span carry the caller's `spanId`; rebinding the request context to Mantle's own span
   would link each line to the exact service call (Phase 8 item 10)
 - Metrics (call duration, error counts) over the same `addInstrumentation()` seam (Phase 8 Decision #14)
+- Health responses with `Cache-Control: no-store` and `application/health+json`, which needs a header setter on
+  `HttpResponseLike`; and `/health/ready` answering `503` once shutdown starts, so load balancers drain the instance
+  before `teardown()` closes its pools (Phase 8 item 11)

@@ -52,6 +52,9 @@ A valid W3C `traceparent` header (and `tracestate` beside it) is set as `params.
 and bound into the request context; malformed values are dropped. [`@mantlejs/otel`](../otel/README.md) parents its
 spans on it, and `@mantlejs/logger` adds `traceId`/`spanId` to log lines.
 
+For load balancer and orchestrator probes, `health()` from `@mantlejs/mantle` mounts `/health/live` and
+`/health/ready` on this transport.
+
 `params.ip` is the client address. By default it's the socket peer; set `trustProxy` to read
 `X-Forwarded-For` behind a proxy: `true` takes the leftmost entry (client-controlled, so only safe when the
 proxy overwrites the header), a number trusts that many hops (`1` behind one nginx that appends the client address). Load balancers differ —

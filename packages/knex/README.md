@@ -201,6 +201,17 @@ client (see `CLAUDE.md`'s operator table for the full per-client breakdown).
 
 ---
 
+### Health checks — `ping()`
+
+`ping()` runs `select 1` (`select 1 from dual` on Oracle) on the connection pool, for `health()` from
+`@mantlejs/mantle`. It writes nothing and touches no table, so any repository on the connection will do.
+
+```typescript
+app.configure(health({ checks: { db: () => notes.ping() } }));
+```
+
+---
+
 ### Error mapping
 
 Database-level errors are translated to typed `MantleError` subclasses:

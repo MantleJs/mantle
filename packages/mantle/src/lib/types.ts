@@ -157,6 +157,11 @@ export interface Repository<T, D = Partial<T>> {
   findPage?(params?: QueryParams & { cursor?: string }): Promise<CursorPage<T>>;
   /** Optional capability introspection. All @mantlejs adapters implement it; user repositories may omit it. */
   describe?(): RepositoryCapabilities;
+  /**
+   * Optional readiness probe: resolves when the backend answers, throws when it doesn't. Implemented by the knex,
+   * mongodb, dynamodb, and supabase adapters for `health({ checks })`; it must be cheap and must not write.
+   */
+  ping?(): Promise<void>;
 }
 
 export interface VectorRepository<T extends Record<string, unknown>, D = Partial<T>> extends Repository<T, D> {

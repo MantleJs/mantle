@@ -8,6 +8,7 @@ import {
   QueryCommand,
   BatchWriteItemCommand,
   TransactWriteItemsCommand,
+  DescribeTableCommand,
   type AttributeValue,
   type TransactWriteItem,
 } from "@aws-sdk/client-dynamodb";
@@ -79,6 +80,18 @@ export abstract class DynamoDbRepository<T extends Record<string, unknown>, D = 
 
   constructor(app: MantleApplication) {
     this.client = app.get<DynamoDBClient>("dynamodb");
+  }
+
+  /**
+   * Readiness probe for `health()`: `DescribeTable` on this repository's table. Consumes no read capacity, but needs
+   * the `dynamodb:DescribeTable` IAM permission.
+   */
+  async ping(): Promise<void> {
+    try {
+      await this.client.send(new DescribeTableCommand({ TableName: this.tableName }));
+    } catch (err) {
+      throw this.wrapError(err);
+    }
   }
 
   // ─── Internal helpers ─────────────────────────────────────────────────────

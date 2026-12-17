@@ -1,6 +1,6 @@
 ---
 title: Production APIs
-description: The standards a production HTTP API is expected to follow — Problem Details errors, ETags and conditional writes, rate limits, idempotency keys, request IDs, and distributed tracing — and the Mantle hook or option for each.
+description: The standards a production HTTP API is expected to follow — Problem Details errors, ETags and conditional writes, rate limits, idempotency keys, request IDs, distributed tracing, and health checks — and the Mantle hook or option for each.
 sidebar:
   order: 6
 ---
@@ -101,6 +101,18 @@ app.service("payments").hooks({
 A `create` or `patch` sent with an `Idempotency-Key` header runs once; a retry with the same key gets the first
 result back (`Idempotent-Replayed: true`) instead of a second write. From the client SDK:
 `service.create(data, { idempotencyKey: true })`. See [`@mantlejs/idempotency`](/packages/idempotency/).
+
+## Health checks
+
+```typescript
+import { health } from "@mantlejs/mantle";
+
+app.configure(health({ checks: { db: () => notes.ping() } }));
+```
+
+`/health/live` and `/health/ready` give load balancers and orchestrators something to probe, outside hooks, auth, and
+rate limits. Readiness answers `503` when a check fails, without exposing the error. See the
+[deployment guide](/guides/deployment/#health-checks) for Cloud Run and Kubernetes probe settings.
 
 ## Browsers
 

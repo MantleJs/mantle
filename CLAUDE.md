@@ -191,6 +191,7 @@ interface Repository<T, D = Partial<T>> {
   patchById(id: Id, data: D, options?: WriteOptions): Promise<T>;
   deleteById(id: Id, options?: WriteOptions): Promise<T>;
   count(params?: QueryParams): Promise<number>;
+  ping?(): Promise<void>; // readiness probe for health(); knex, mongodb, dynamodb, supabase
 }
 
 // Optional write precondition: apply only if the record also matches `where`, atomically, else PreconditionFailed.

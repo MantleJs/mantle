@@ -474,6 +474,22 @@ export abstract class SupabaseRepository<T extends Record<string, unknown>, D = 
     }
   }
 
+  /**
+   * Readiness probe for `health()`: a `HEAD` select of at most one primary key, so it checks the API, the database,
+   * and access to this table without returning rows.
+   */
+  async ping(): Promise<void> {
+    try {
+      let query = this.chain(this.db, "select", this.primaryKey, { head: true });
+      query = this.chain(query, "range", 0, 0);
+      const { error } = await (query as unknown as Promise<PgResult<never>>);
+      if (error) throw this.wrapError(error);
+    } catch (err) {
+      if (this.isMantleError(err)) throw err;
+      throw this.wrapError(err);
+    }
+  }
+
   async count(params?: QueryParams): Promise<number> {
     try {
       let query = this.chain(this.db, "select", "*", { count: "exact", head: true });

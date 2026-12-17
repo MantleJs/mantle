@@ -63,6 +63,15 @@ export abstract class KnexRepository<T extends Record<string, unknown>, D = Part
     };
   }
 
+  /** Readiness probe for `health()`: a `select 1` round trip on the connection pool. Writes nothing. */
+  async ping(): Promise<void> {
+    try {
+      await this.knex.raw(this.clientName.startsWith("oracledb") ? "select 1 from dual" : "select 1");
+    } catch (err) {
+      throw this.wrapError(err);
+    }
+  }
+
   /**
    * Run a set of repository operations inside a single database transaction.
    * The callback receives a transaction-scoped copy of this repository.

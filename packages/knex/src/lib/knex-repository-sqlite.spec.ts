@@ -164,3 +164,13 @@ describe("KnexRepository on SQLite — WriteOptions.where and conditional()", ()
     await expect(repo.findById("v1")).resolves.toMatchObject({ title: "Theirs", version: 2 });
   });
 });
+
+describe("KnexRepository on SQLite — ping()", () => {
+  it("resolves against a live connection and throws once the pool is gone", async () => {
+    const db = knexLib({ client: "better-sqlite3", connection: { filename: ":memory:" }, useNullAsDefault: true });
+    const repo = new ItemRepository(mantle().set("knex", db));
+    await expect(repo.ping()).resolves.toBeUndefined();
+    await db.destroy();
+    await expect(repo.ping()).rejects.toThrow();
+  });
+});
