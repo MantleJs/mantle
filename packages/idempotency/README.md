@@ -76,7 +76,8 @@ With `required: true`, a `create`/`patch` without a key is rejected with `BadReq
 ### Where the key comes from
 
 - the `Idempotency-Key` header, over HTTP;
-- `params.idempotencyKey`, for internal calls and the client SDK.
+- `params.idempotencyKey`, for internal calls and the client SDK;
+- over MCP, `_meta["com.mantlejs/idempotencyKey"]` on `tools/call`, which [`@mantlejs/mcp`](../mcp/README.md#idempotency-keys) copies into `params.idempotencyKey`, or `mantle.<path>.create(data, { idempotencyKey })` in [code mode](../mcp-code/README.md). With `required: true`, a keyless MCP call's hint names the `_meta` key instead of the header.
 
 Keys are 1–255 printable ASCII characters. Use a UUID per logical request, and reuse it only for retries of that request.
 

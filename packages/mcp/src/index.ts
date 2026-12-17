@@ -8,6 +8,8 @@ export {
   createServiceMethodRunner,
   defaultAnnotations,
   describeServiceMethod,
+  IDEMPOTENCY_KEY_META,
+  IDEMPOTENCY_KEY_NOTE,
   toolName,
   validateToolArgs,
 } from "./lib/tools.js";

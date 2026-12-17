@@ -14,6 +14,24 @@ import { DEFAULT_FIND_LIMIT, DEFAULT_MAX_FIND_LIMIT } from "./types.js";
 
 type JsonObject = Record<string, unknown>;
 
+/**
+ * The `tools/call` `_meta` key an agent sends an idempotency key under (reverse-DNS prefix, per the MCP
+ * spec's `_meta` naming rule). Generated tools and layered `call` copy it into `params.idempotencyKey`.
+ */
+export const IDEMPOTENCY_KEY_META = "com.mantlejs/idempotencyKey";
+
+/** Per-call options the server reads from the `tools/call` request, beyond the arguments. */
+export interface ToolCallOptions {
+  /** From `_meta["com.mantlejs/idempotencyKey"]`. */
+  idempotencyKey?: string;
+}
+
+/**
+ * Appended to the description of every method an idempotency guard protects. Code mode swaps it for
+ * its own wording (the key is an argument there, not `_meta`).
+ */
+export const IDEMPOTENCY_KEY_NOTE = `Send a unique idempotency key (e.g. a UUID) as _meta["${IDEMPOTENCY_KEY_META}"] on the tools/call request, and reuse it when retrying: a retry replays the first result instead of running twice.`;
+
 /** One callable tool: schema for listing, `run` for dispatch. `run` never bypasses the hook pipeline. */
 export interface ToolEntry {
   name: string;
@@ -21,7 +39,12 @@ export interface ToolEntry {
   inputSchema: JsonObject;
   outputSchema?: JsonObject;
   annotations?: McpToolAnnotations;
-  run(args: JsonObject, params: ServiceParams): Promise<{ result: unknown; note?: string }>;
+  /**
+   * `options` carries per-call request metadata. Only single-method tools (generated tools, layered
+   * `call`) apply the idempotency key: a tool that makes several service calls (app-authored, code
+   * mode's `execute`) would send one key with different requests, which the guard rejects.
+   */
+  run(args: JsonObject, params: ServiceParams, options?: ToolCallOptions): Promise<{ result: unknown; note?: string }>;
 }
 
 export interface ToolTable {
@@ -336,10 +359,19 @@ export function describeServiceMethod(
   limits: Required<McpQueryOptions>,
   annotations?: McpToolAnnotations,
 ): McpMethodSchema {
+  const shape = describeMethodShape(descriptor, method, limits);
   return {
-    ...describeMethodShape(descriptor, method, limits),
+    ...shape,
+    ...(descriptor.idempotentMethods?.includes(method)
+      ? { description: `${shape.description} ${IDEMPOTENCY_KEY_NOTE}` }
+      : {}),
     annotations: { ...defaultAnnotations(descriptor, method), ...annotations },
   };
+}
+
+/** `params` with the call's idempotency key, when it sent one. */
+export function withIdempotencyKey(params: ServiceParams, options: ToolCallOptions | undefined): ServiceParams {
+  return options?.idempotencyKey !== undefined ? { ...params, idempotencyKey: options.idempotencyKey } : params;
 }
 
 function describeMethodShape(
@@ -501,9 +533,9 @@ function buildServiceTool(
   const run = createServiceMethodRunner(app, descriptor, method, limits);
   return {
     ...schema,
-    run: (args, params) => {
+    run: (args, params, options) => {
       validateToolArgs(schema.inputSchema, args, `${descriptor.path}.${method}`);
-      return run(args, params);
+      return run(args, withIdempotencyKey(params, options));
     },
   };
 }

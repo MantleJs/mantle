@@ -65,11 +65,13 @@ export const testOnlyDependencies = {
   // serialize-query.spec.ts: client query serialization round-trips through the server parser
   client: ["mantle"],
   // agent-authorization / hook-pipeline-equivalence / mcp-http / mcp specs: real HTTP transport,
-  // in-memory repository, and auth engine behind the MCP server
-  mcp: ["http", "memory", "auth"],
+  // in-memory repository, and auth engine behind the MCP server; idempotency-key.spec.ts: a real
+  // idempotency() guard replaying an agent's retried create
+  mcp: ["http", "memory", "auth", "idempotency"],
   // code-mode / equivalence / agent-scope / audit specs: real HTTP transport, in-memory repository,
-  // auth engine (agent tokens + authorizeAgent), and audit sink behind the code-mode bridge
-  "mcp-code": ["http", "memory", "auth", "audit"],
+  // auth engine (agent tokens + authorizeAgent), and audit sink behind the code-mode bridge; a real
+  // idempotency() guard for a script's keyed create
+  "mcp-code": ["http", "memory", "auth", "audit", "idempotency"],
   // audit.spec.ts (memory sink) and audit-real-adapter.spec.ts (knex/sqlite sink)
   audit: ["memory", "knex"],
   // embed.spec.ts: in-memory source + vector repositories

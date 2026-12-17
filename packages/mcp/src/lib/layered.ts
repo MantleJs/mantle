@@ -8,6 +8,7 @@ import {
   describeServiceMethod,
   toolName,
   validateToolArgs,
+  withIdempotencyKey,
 } from "./tools.js";
 import type { McpExposedService, McpQueryOptions, McpToolAnnotations } from "./types.js";
 
@@ -50,7 +51,8 @@ const DESCRIBE_SERVICE_DESCRIPTION =
 const CALL_DESCRIPTION =
   "Call one service method: { path, method, args }. args must match the method's inputSchema from describe_service " +
   "(e.g. { query } for find, { id } for get, { data } for create, { id, data } for patch). " +
-  "Runs the service's full hook pipeline, exactly as the method's own tool would.";
+  "Runs the service's full hook pipeline, exactly as the method's own tool would. " +
+  "An idempotency key sent in this request's _meta applies to the method, as it would on its own tool.";
 
 /**
  * Layered mode (`mcp({ mode: "layered" })`): three tools instead of one per exposed method,
@@ -204,7 +206,7 @@ export function buildLayeredTools(
         args: { type: "object", description: "The method's arguments, per its inputSchema from describe_service." },
       },
     },
-    run: async (args, params: ServiceParams) => {
+    run: async (args, params: ServiceParams, options) => {
       validateToolArgs(call.inputSchema, args, "call");
       // Exposed-but-out-of-scope paths still dispatch, so the hooks deny them as they would in tool mode.
       const path = String(args["path"]).replace(/^\//, "");
@@ -220,7 +222,7 @@ export function buildLayeredTools(
       }
       const methodArgs = (args["args"] ?? {}) as Record<string, unknown>;
       validateToolArgs(entry.schema.inputSchema, methodArgs, `${path}.${method}`);
-      return entry.run(methodArgs, { ...params, mcp: { mode: "layered" } });
+      return entry.run(methodArgs, { ...withIdempotencyKey(params, options), mcp: { mode: "layered" } });
     },
   };
 

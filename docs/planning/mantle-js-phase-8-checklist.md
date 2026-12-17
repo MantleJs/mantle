@@ -167,8 +167,13 @@ runs in four stages:
       `execute`/`search_api` hints and JSDoc tags, declarations snapshot updated. mcp, mcp-code, idempotency, and
       mantle READMEs, agents guide. See "As built" under PRD spec 9.
 
-- [ ] **14. Idempotency-key passthrough** _(PRD spec 10; after item 9)_
+- [x] **14. Idempotency-key passthrough** _(PRD spec 10; after item 9)_
       **Accept:** agent retries a `create` with the same key → one record, replayed result.
+      **Done (2026-12-16):** `idempotency-key.spec.ts` against a real `idempotency()` guard (tool mode, layered
+      `call`, single-shot HTTP, 422 on key reuse, non-string key, required-key hint, guarded-only descriptions,
+      app-authored tools not keyed); code-mode specs for `create(data, { idempotencyKey })` (replay, per-call scope,
+      malformed options, declarations). `idempotency` added as a test-only dependency of `mcp` and `mcp-code`.
+      mcp, mcp-code, idempotency READMEs, agents guide. See "As built" under PRD spec 10.
 
 - [ ] **15. `createMcpTestClient()`** _(PRD spec 11)_
       **Accept:** adopted by existing `mcp`/`mcp-code` specs; documented in the agents guide.
