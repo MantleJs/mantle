@@ -150,7 +150,8 @@ export function idempotency(options: IdempotencyOptions): IdempotencyHooks {
     return context;
   };
 
-  return { before, after, error };
+  // Marker read by ServiceHandle.describe() (`idempotentMethods`), e.g. for @mantlejs/mcp's idempotentHint.
+  return { before: Object.assign(before, { idempotentMethods: [...PROTECTED_METHODS] }), after, error };
 }
 
 /**

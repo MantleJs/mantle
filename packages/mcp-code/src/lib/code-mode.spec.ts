@@ -116,6 +116,24 @@ describe("codeMode() — tool surface", () => {
     expect(text).toContain("  authors: {");
   });
 
+  it("annotates search_api as read-only and execute with the riskiest exposed method's hints", async () => {
+    const listed = async (app: MantleApplication) =>
+      Object.fromEntries((await (await connect(app)).listTools()).tools.map((tool) => [tool.name, tool.annotations]));
+
+    const writable = await listed(buildApp());
+    expect(writable["search_api"]).toMatchObject({ readOnlyHint: true, destructiveHint: false, idempotentHint: true });
+    expect(writable["execute"]).toEqual({
+      title: "Run a script",
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
+      openWorldHint: false,
+    });
+
+    const readOnly = await listed(buildApp({ mcp: { services: { articles: ["find", "get"], authors: ["find"] } } }));
+    expect(readOnly["execute"]).toMatchObject({ readOnlyHint: true, destructiveHint: false, idempotentHint: true });
+  });
+
   it("rejects invalid limits at configure time", () => {
     expect(() => codeMode({ limits: { maxCalls: 0 } })).toThrow(BadRequest);
     expect(() => codeMode({ limits: { timeoutMs: 1.5 } })).toThrow(BadRequest);

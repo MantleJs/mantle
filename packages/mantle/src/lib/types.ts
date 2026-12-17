@@ -376,6 +376,12 @@ export interface ServiceDescriptor {
   capabilities?: RepositoryCapabilities;
   /** True when an auth hook (a hook carrying an `authStrategy` property, e.g. `authenticate("jwt")`) is registered in `before.all`. */
   authRequired?: boolean;
+  /**
+   * Methods an idempotency guard protects: a `before` hook (in `all` or the method's own list) carrying an
+   * `idempotentMethods` marker that names the method, e.g. `@mantlejs/idempotency`'s `idempotency().before`.
+   * Omitted when none. `@mantlejs/mcp` reads it for the `idempotentHint` tool annotation.
+   */
+  idempotentMethods?: string[];
 }
 
 /** Transport-only options for `ServiceHandle.dispatch()`. */

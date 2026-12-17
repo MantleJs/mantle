@@ -175,6 +175,19 @@ function validateOptions(options: McpOptions): void {
     );
   }
 
+  const annotations = options.annotations as unknown;
+  if (annotations !== undefined) {
+    const isMap = (value: unknown): boolean => value !== null && typeof value === "object" && !Array.isArray(value);
+    if (!isMap(annotations) || !Object.values(annotations as object).every(isMap)) {
+      throw new BadRequest(
+        "mcp() annotations must map service paths to { method: annotations } objects",
+        undefined,
+        undefined,
+        "e.g. annotations: { articles: { remove: { destructiveHint: false } } }",
+      );
+    }
+  }
+
   const promptNames = new Set<string>();
   for (const prompt of options.prompts ?? []) {
     if (typeof prompt.name !== "string" || prompt.name.length === 0) {

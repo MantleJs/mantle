@@ -72,6 +72,7 @@ export function createMcpServer(context: McpServerContext, sessionParams: Servic
       description: entry.description,
       inputSchema: entry.inputSchema as { type: "object"; [key: string]: unknown },
       ...(entry.outputSchema ? { outputSchema: entry.outputSchema as { type: "object"; [key: string]: unknown } } : {}),
+      ...(entry.annotations !== undefined ? { annotations: entry.annotations } : {}),
     })),
   }));
 

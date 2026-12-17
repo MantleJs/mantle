@@ -141,27 +141,51 @@ type AdminReportsIdQuery = {
 
 declare const mantle: {
   users: {
-    /** Find users records matching a query. Results are paginated — check the returned total and page with query.skip/query.limit. */
+    /**
+     * Find users records matching a query. Results are paginated — check the returned total and page with query.skip/query.limit.
+     * @readOnly @idempotent
+     */
     find(query?: UsersQuery): Promise<UsersRecord[] | Paginated<UsersRecord>>;
-    /** Get a single users record by id. */
+    /**
+     * Get a single users record by id.
+     * @readOnly @idempotent
+     */
     get(id: Id, query?: UsersIdQuery): Promise<UsersRecord>;
     /** Create a new users record. */
     create(data: UsersData): Promise<UsersRecord>;
-    /** Update a users record by id. Replaces the entire record — omitted fields are lost; use mantle.users.patch() for partial changes. */
+    /**
+     * Update a users record by id. Replaces the entire record — omitted fields are lost; use mantle.users.patch() for partial changes.
+     * @destructive @idempotent
+     */
     update(id: Id, data: UsersData): Promise<UsersRecord>;
-    /** Patch a users record by id. Partial update — only the provided fields change. */
+    /**
+     * Patch a users record by id. Partial update — only the provided fields change.
+     * @destructive
+     */
     patch(id: Id, data: UsersPatch): Promise<UsersRecord>;
-    /** Remove a users record by id. Permanently deletes the record. */
+    /**
+     * Remove a users record by id. Permanently deletes the record.
+     * @destructive @idempotent
+     */
     remove(id: Id, query?: UsersIdQuery): Promise<UsersRecord>;
   };
   "blog-posts": {
-    /** Find blog-posts records matching a query. Results are paginated — check the returned total and page with query.skip/query.limit. */
+    /**
+     * Find blog-posts records matching a query. Results are paginated — check the returned total and page with query.skip/query.limit.
+     * @readOnly @idempotent
+     */
     find(query?: BlogPostsQuery): Promise<BlogPostsRecord[] | Paginated<BlogPostsRecord>>;
-    /** Call the custom 'publish' method on the blog-posts service. */
+    /**
+     * Call the custom 'publish' method on the blog-posts service.
+     * @destructive
+     */
     publish(data?: Record<string, unknown>): Promise<unknown>;
   };
   "admin/reports": {
-    /** Get a single admin/reports record by id. */
+    /**
+     * Get a single admin/reports record by id.
+     * @readOnly @idempotent
+     */
     get(id: Id, query?: AdminReportsIdQuery): Promise<AdminReportsRecord>;
   };
 };

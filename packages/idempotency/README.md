@@ -80,6 +80,8 @@ With `required: true`, a `create`/`patch` without a key is rejected with `BadReq
 
 Keys are 1–255 printable ASCII characters. Use a UUID per logical request, and reuse it only for retries of that request.
 
+`idempotency().before` also marks itself with the methods it protects, so `app.service(path).describe().idempotentMethods` reports `["create", "patch"]` wherever it's registered. [`@mantlejs/mcp`](../mcp/README.md#tool-annotations) reads that to set those tools' `idempotentHint`.
+
 ### Scope
 
 A record's id is a SHA-256 of the caller's scope and the key, never the key itself. The scope is the principal (the

@@ -1,6 +1,6 @@
 import type { CapabilityScope } from "@mantlejs/mantle";
 import { matchesCapabilityScope } from "@mantlejs/mantle";
-import type { McpExposedService, McpQueryOptions } from "@mantlejs/mcp";
+import type { McpExposedService, McpQueryOptions, McpToolAnnotations } from "@mantlejs/mcp";
 import { describeServiceMethod, toolName } from "@mantlejs/mcp";
 import { jsDoc, propertyKey, schemaToTs } from "./schema-to-ts.js";
 
@@ -93,7 +93,8 @@ export function buildApiModel(services: McpExposedService[], limits: Required<Mc
     for (let suffix = 2; usedNames.has(base); suffix++) base = `${pascalCase(service.path)}${suffix}`;
     usedNames.add(base);
 
-    const schemaOf = (method: string) => describeServiceMethod(service.descriptor, method, limits);
+    const schemaOf = (method: string) =>
+      describeServiceMethod(service.descriptor, method, limits, service.annotations?.[method]);
     const inputProperty = (method: string, property: string): unknown =>
       (schemaOf(method).inputSchema["properties"] as JsonObject | undefined)?.[property];
 
@@ -135,9 +136,10 @@ export function buildApiModel(services: McpExposedService[], limits: Required<Mc
         toolName(service.path, "patch"),
         `mantle${accessor(service.path)}.patch()`,
       );
+      const tags = annotationTags(schema.annotations);
       return {
         method,
-        declaration: `${jsDoc(description, "    ")}    ${propertyKey(method)}${signature(method, types)};`,
+        declaration: `${jsDoc(tags ? `${description}\n${tags}` : description, "    ")}    ${propertyKey(method)}${signature(method, types)};`,
       };
     });
 
@@ -150,6 +152,20 @@ export function buildApiModel(services: McpExposedService[], limits: Required<Mc
         .toLowerCase(),
     };
   });
+}
+
+/**
+ * The tool annotations as JSDoc tags — the same hints tool mode lists: `@readOnly`, `@destructive`
+ * (only when not read-only), `@idempotent`. Empty when none hold.
+ */
+function annotationTags(annotations: McpToolAnnotations): string {
+  return [
+    annotations.readOnlyHint === true ? "@readOnly" : undefined,
+    annotations.readOnlyHint !== true && annotations.destructiveHint !== false ? "@destructive" : undefined,
+    annotations.idempotentHint === true ? "@idempotent" : undefined,
+  ]
+    .filter((tag) => tag !== undefined)
+    .join(" ");
 }
 
 function signature(

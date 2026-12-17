@@ -231,6 +231,27 @@ async function invalid() {
   });
 });
 
+describe("annotation tags", () => {
+  it("tags each method with tool mode's hints, following overrides and idempotency guards", () => {
+    const users: McpExposedService = {
+      ...USERS,
+      descriptor: { ...USERS.descriptor, idempotentMethods: ["create"] },
+      annotations: { remove: { destructiveHint: false } },
+    };
+    const declarations = renderDeclarations(buildApiModel([users], LIMITS));
+    const docFor = (method: string): string => {
+      const end = declarations.indexOf(`    ${method}(`);
+      return declarations.slice(declarations.lastIndexOf("/**", end), end);
+    };
+    expect(docFor("create")).toContain("@idempotent");
+    expect(docFor("create")).not.toContain("@destructive");
+    expect(docFor("remove")).toContain("@idempotent");
+    expect(docFor("remove")).not.toContain("@destructive");
+    expect(docFor("find")).toContain("@readOnly @idempotent");
+    expect(docFor("patch")).toContain("@destructive");
+  });
+});
+
 describe("schemaToTs", () => {
   it.each([
     [{ type: "string" }, "string"],

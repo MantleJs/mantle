@@ -3,7 +3,14 @@ export type { LayeredMethodDescription, LayeredServiceSummary } from "./lib/laye
 export { mcp, startMcp } from "./lib/mcp.js";
 export type { McpServerFactory, StartMcpOptions } from "./lib/mcp.js";
 export { buildQuerySchema } from "./lib/query-schema.js";
-export { createServiceMethodRunner, describeServiceMethod, toolName, validateToolArgs } from "./lib/tools.js";
+export {
+  combineAnnotations,
+  createServiceMethodRunner,
+  defaultAnnotations,
+  describeServiceMethod,
+  toolName,
+  validateToolArgs,
+} from "./lib/tools.js";
 export type { McpMethodRunner, McpMethodSchema } from "./lib/tools.js";
 export type {
   McpCodeModeInput,
@@ -16,6 +23,7 @@ export type {
   McpPromptMessage,
   McpQueryOptions,
   McpResourceDefinition,
+  McpToolAnnotations,
   McpToolContext,
   McpToolDefinition,
 } from "./lib/types.js";

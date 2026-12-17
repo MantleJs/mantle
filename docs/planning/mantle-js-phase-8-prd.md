@@ -413,6 +413,20 @@ JSDoc tag with the same hints.
 
 **Accept:** table-driven spec; override spec; snapshot of code-mode declarations.
 
+**As built (2026-12-16):** as specified, with these decisions. *Overrides* are a separate `annotations` option keyed
+by path then method (`{ articles: { remove: { destructiveHint: false } } }`), not part of the expose map: `services`
+is the `CapabilityScope` shape shared with agent-token scopes, and widening it for MCP-only display data would break
+that sharing. Overrides for a path or method the expose map doesn't expose fail the boot. *Detecting
+`idempotency()`* without a dependency follows `authRequired`'s marker pattern: `idempotency().before` carries
+`idempotentMethods: ["create", "patch"]`, and `ServiceHandle.describe()` reports `idempotentMethods` for each method
+whose `before.all` or own `before` list has a hook naming it. *`patch` also becomes idempotent* under the guard,
+beyond the table's `create`, since the guard protects both and a same-key retry replays either. *Titles* are
+`Find articles` style, `blog-posts: publish` for custom methods. *Multi-method tools* (layered `call`, code mode's
+`execute`) take the riskiest exposed method's hints via the exported `combineAnnotations()`; `list_services`,
+`describe_service`, and `search_api` are read-only. App-authored tools gained an optional `annotations` field,
+listed as given. *Code mode tags* are `@readOnly`, `@destructive` (only when not read-only), and `@idempotent` on
+each method's JSDoc.
+
 #### 10. Idempotency-key passthrough
 
 - Tool and layered `call` read `_meta["com.mantlejs/idempotencyKey"]` from the `tools/call` request into

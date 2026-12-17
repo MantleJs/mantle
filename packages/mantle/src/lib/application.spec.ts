@@ -672,6 +672,20 @@ describe("ServiceHandle.describe()", () => {
     expect(app.service("users").describe().authRequired).toBe(true);
   });
 
+  it("reports idempotentMethods from before hooks carrying an idempotentMethods marker", () => {
+    const app = mantle();
+    app.use("/users", makeUserService());
+    expect(app.service("users").describe().idempotentMethods).toBeUndefined();
+
+    const guard = Object.assign(async (ctx: HookContext<User>) => ctx, { idempotentMethods: ["create", "patch"] });
+    app.service<User>("users").hooks({ before: { all: [guard] } });
+    expect(app.service("users").describe().idempotentMethods).toEqual(["create", "patch"]);
+
+    // On one method's list, only that method counts; unmarked hooks never do.
+    app.service<User>("users").hooks({ before: { create: [guard], patch: [async (ctx) => ctx] } });
+    expect(app.service("users").describe().idempotentMethods).toEqual(["create"]);
+  });
+
   it("does not report authRequired for unmarked before.all hooks", () => {
     const app = mantle();
     app.use("/users", makeUserService());

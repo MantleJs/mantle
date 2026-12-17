@@ -41,6 +41,12 @@ method becomes a tool (`articles_find`, `users_get`, …) whose input schema com
 adapter's `describe().capabilities` — an agent is never offered a query operator the adapter would reject. Errors
 come back as MCP tool errors carrying `MantleError.toJSON()`, `hint` included, so the agent can correct itself.
 
+Each tool also carries MCP **tool annotations**: `find`/`get` are read-only, `update`/`patch`/`remove` destructive,
+custom methods conservatively destructive, and `create` becomes idempotent once
+[`idempotency()`](/packages/idempotency/) guards it. Clients use these hints to decide when to ask the user first.
+Override them per method with `annotations: { articles: { remove: { destructiveHint: false } } }`; the hook
+pipeline still decides every call. See the [package page](/packages/mcp/#tool-annotations) for the full table.
+
 ## Layered mode
 
 With many services, one tool per method makes `tools/list` big: the agent pays for every schema before its first

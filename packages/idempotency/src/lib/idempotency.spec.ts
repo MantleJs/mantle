@@ -92,6 +92,14 @@ describe("idempotency() — keys", () => {
   });
 });
 
+describe("idempotency() — describe()", () => {
+  it("marks the protected methods, so ServiceHandle.describe() reports them (e.g. for MCP's idempotentHint)", () => {
+    const { app } = setup();
+    // payments registers find/get/create/update/patch/remove; only create and patch are guarded.
+    expect(app.service("payments").describe().idempotentMethods).toEqual(["create", "patch"]);
+  });
+});
+
 describe("idempotency() — replay", () => {
   it("runs the first call once, then replays its result with Idempotent-Replayed and no second event", async () => {
     const { call, calls, events } = setup();

@@ -178,6 +178,7 @@ interface ServiceDescriptor {
   schema?: unknown; // the stored ServiceOptions.schema (JSON Schema — a TypeBox schema works)
   capabilities?: RepositoryCapabilities; // present when the service exposes describe() — RepositoryService wires this through
   authRequired?: boolean; // true when a before.all hook carries an authStrategy marker, e.g. authenticate("jwt")
+  idempotentMethods?: string[]; // methods a before hook's idempotentMethods marker protects, e.g. idempotency().before
 }
 ```
 

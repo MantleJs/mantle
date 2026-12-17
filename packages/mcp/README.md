@@ -42,6 +42,31 @@ Tools are generated from `ServiceHandle.describe()` and named `{path}_{method}` 
 - **`get`/`remove`** take `id`; `update`/`remove` descriptions carry destructive-operation notes.
 - **Arguments are checked before dispatch** against the tool's input schema at the top level: required keys present, no unknown keys, each key's JSON type. A malformed call gets a `BadRequest` such as `Invalid arguments for users.get: missing required 'id'`, with the accepted keys in `hint`. The record's own fields are the service's job: its schema-validation hooks run for every caller.
 
+### Tool annotations
+
+Every generated tool carries MCP [tool annotations](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#tool-annotations), hints a client uses to decide, e.g., whether to ask the user before a call:
+
+| Method        | `readOnlyHint` | `destructiveHint` | `idempotentHint`                                    |
+| ------------- | -------------- | ----------------- | --------------------------------------------------- |
+| `find`, `get` | true           | false             | true                                                |
+| `create`      | false          | false             | false (true under an idempotency guard)             |
+| `update`      | false          | true              | true                                                |
+| `patch`       | false          | true              | false (true under an idempotency guard)             |
+| `remove`      | false          | true              | true                                                |
+| custom        | false          | true              | false (conservative: may write, not safe to repeat) |
+
+Plus a `title` (`Find articles`, `blog-posts: publish` for custom methods) and `openWorldHint: false`, since a Mantle service is a closed domain. A method is under an idempotency guard when `describe().idempotentMethods` lists it, which [`@mantlejs/idempotency`](../idempotency/README.md)'s `idempotency().before` arranges: a retry with the same key replays the first result. Override per method, by path then method:
+
+```typescript
+mcp({
+  transport: "http",
+  services: { articles: true },
+  annotations: { articles: { remove: { destructiveHint: false, title: "Archive an article" } } }, // soft delete
+});
+```
+
+Overrides merge over the defaults; naming a path or method the expose map doesn't expose fails the boot. Layered mode's `describe_service` returns the same annotations per method, and code mode renders them as JSDoc tags. Tools that reach several methods (layered `call`, code mode's `execute`) take the riskiest method's hints (`combineAnnotations()`): read-only only if every exposed method is. App-authored tools list `annotations` as given. Annotations are hints only: the hook pipeline still decides every call.
+
 ### Hook-pipeline dispatch
 
 Every tool call goes through `service.dispatch()` — the same entry point the HTTP transports use — with `params.provider = "mcp"`. Hooks can therefore apply agent-specific policy:
@@ -132,7 +157,7 @@ mcp({
 });
 ```
 
-A custom tool name colliding with a generated tool fails the boot.
+A custom tool name colliding with a generated tool fails the boot. Pass `annotations` (e.g. `{ readOnlyHint: true }`) to list [tool annotations](#tool-annotations) for it; none are listed otherwise.
 
 ### Custom resources
 
@@ -241,7 +266,7 @@ interface McpCodeModeSurface {
 ```
 
 - **Same rules as app-authored tools and resources.** A provider tool whose name collides with any registered tool fails the boot, and so does a provider resource URI that duplicates another or uses `mantle://events/`. In `"code"` mode the generated tools aren't registered, so their names are free.
-- **Same metadata and dispatch as tool mode.** `describeServiceMethod(descriptor, method, query)` and `buildQuerySchema(operators, limits)` are exported — the exact helpers the generated tools are built from, so a provider's typed API cannot drift from the tool schemas. `createServiceMethodRunner(app, descriptor, method, query)` is the runner every generated tool executes (find-limit clamp, structured-query translation, id checks); a provider dispatching through it behaves exactly like tool mode. `validateToolArgs(inputSchema, args, label)` is the argument check tool mode and layered `call` run first.
+- **Same metadata and dispatch as tool mode.** `describeServiceMethod(descriptor, method, query)` and `buildQuerySchema(operators, limits)` are exported — the exact helpers the generated tools are built from, so a provider's typed API cannot drift from the tool schemas. `createServiceMethodRunner(app, descriptor, method, query)` is the runner every generated tool executes (find-limit clamp, structured-query translation, id checks); a provider dispatching through it behaves exactly like tool mode. `validateToolArgs(inputSchema, args, label)` is the argument check tool mode and layered `call` run first. `describeServiceMethod()` also returns the method's `annotations` (pass `McpExposedService.annotations?.[method]` as its fourth argument so overrides apply), and `combineAnnotations()` gives a multi-method tool its hints.
 - **Per-session behavior lives in the handlers.** The surface is built once and shared by every session. Tool handlers and resource `read` functions receive the session's `McpToolContext.params` on every call, which is where a provider narrows what a given agent sees. `resolveAgentScope(app, params)` returns the session's agent-token scope (or `undefined`), the same rule layered mode narrows by. Enforcement still happens in the hook pipeline, because every inner `dispatch()` runs the target service's hooks.
 
 ---
@@ -250,19 +275,20 @@ interface McpCodeModeSurface {
 
 ### `mcp(options: McpOptions): MantlePlugin`
 
-| Option       | Type                                       | Default                                  | Description                                                                      |
-| ------------ | ------------------------------------------ | ---------------------------------------- | -------------------------------------------------------------------------------- |
-| `services`   | `Record<string, string[] \| true> \| "*"`  | — (required)                             | Deny-by-default expose map.                                                      |
-| `transport`  | `"stdio" \| "http"`                        | — (required)                             | `"http"` mounts on the app's transport; `"stdio"` pairs with `startMcp()`.       |
-| `path`       | `string`                                   | `"/mcp"`                                 | HTTP mount path.                                                                 |
-| `serverInfo` | `{ name?, version? }`                      | `{ name: "mantle", version: "0.0.0" }`   | Identity reported during MCP initialization.                                     |
-| `events`     | `boolean`                                  | `false`                                  | Event resources (`mantle://events/{path}`, last 50 events) for exposed services. |
-| `tools`      | `McpToolDefinition[]`                      | `[]`                                     | App-authored composite tools.                                                    |
-| `resources`  | `McpResourceDefinition[]`                  | `[]`                                     | App-authored read-only resources.                                                |
-| `prompts`    | `McpPromptDefinition[]`                    | `[]`                                     | App-authored prompt templates.                                                   |
-| `query`      | `{ defaultLimit?, maxLimit? }`             | `{ defaultLimit: 25, maxLimit: 100 }`    | `find` result guardrails.                                                        |
-| `mode`       | `"tools" \| "layered" \| "code" \| "both"` | `"code"` with `codeMode`, else `"tools"` | Tool surface — see [Layered mode](#layered-mode) and [Code mode](#code-mode).    |
-| `codeMode`   | `McpCodeModeProvider`                      | —                                        | Code-mode provider (e.g. from `@mantlejs/mcp-code`).                             |
+| Option        | Type                                                 | Default                                  | Description                                                                      |
+| ------------- | ---------------------------------------------------- | ---------------------------------------- | -------------------------------------------------------------------------------- |
+| `services`    | `Record<string, string[] \| true> \| "*"`            | — (required)                             | Deny-by-default expose map.                                                      |
+| `transport`   | `"stdio" \| "http"`                                  | — (required)                             | `"http"` mounts on the app's transport; `"stdio"` pairs with `startMcp()`.       |
+| `path`        | `string`                                             | `"/mcp"`                                 | HTTP mount path.                                                                 |
+| `serverInfo`  | `{ name?, version? }`                                | `{ name: "mantle", version: "0.0.0" }`   | Identity reported during MCP initialization.                                     |
+| `events`      | `boolean`                                            | `false`                                  | Event resources (`mantle://events/{path}`, last 50 events) for exposed services. |
+| `tools`       | `McpToolDefinition[]`                                | `[]`                                     | App-authored composite tools.                                                    |
+| `resources`   | `McpResourceDefinition[]`                            | `[]`                                     | App-authored read-only resources.                                                |
+| `prompts`     | `McpPromptDefinition[]`                              | `[]`                                     | App-authored prompt templates.                                                   |
+| `annotations` | `Record<string, Record<string, McpToolAnnotations>>` | `{}`                                     | Per-method [tool annotation](#tool-annotations) overrides, by path then method.  |
+| `query`       | `{ defaultLimit?, maxLimit? }`                       | `{ defaultLimit: 25, maxLimit: 100 }`    | `find` result guardrails.                                                        |
+| `mode`        | `"tools" \| "layered" \| "code" \| "both"`           | `"code"` with `codeMode`, else `"tools"` | Tool surface — see [Layered mode](#layered-mode) and [Code mode](#code-mode).    |
+| `codeMode`    | `McpCodeModeProvider`                                | —                                        | Code-mode provider (e.g. from `@mantlejs/mcp-code`).                             |
 
 ### `startMcp(app, options?): Promise<Server>`
 
