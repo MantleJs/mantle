@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { MantleError, ServiceParams } from "@mantlejs/mantle";
 import { BadRequest } from "@mantlejs/mantle";
 import type { McpCodeModeProvider, McpMethodRunner, McpToolDefinition } from "@mantlejs/mcp";
-import { createServiceMethodRunner, resolveAgentScope } from "@mantlejs/mcp";
+import { combineAnnotations, createServiceMethodRunner, describeServiceMethod, resolveAgentScope } from "@mantlejs/mcp";
 import { buildApiModel, renderDeclarations, renderIndex, toToolArguments } from "./declarations.js";
 import { quickJsExecutor } from "./quickjs-executor.js";
 import { stripTypes, supportsTypeScript } from "./strip-types.js";
@@ -104,6 +104,13 @@ export function codeMode(options: CodeModeOptions = {}): McpCodeModeProvider {
       const searchApi: McpToolDefinition = {
         name: "search_api",
         description: SEARCH_DESCRIPTION,
+        annotations: {
+          title: "Search the API",
+          readOnlyHint: true,
+          destructiveHint: false,
+          idempotentHint: true,
+          openWorldHint: false,
+        },
         inputSchema: {
           type: "object",
           additionalProperties: false,
@@ -130,6 +137,18 @@ export function codeMode(options: CodeModeOptions = {}): McpCodeModeProvider {
 
       const execute: McpToolDefinition = {
         name: "execute",
+        // A script can call any exposed method, so it carries the riskiest method's hints.
+        annotations: {
+          title: "Run a script",
+          ...combineAnnotations(
+            services.flatMap((service) =>
+              service.methods.map(
+                (method) =>
+                  describeServiceMethod(service.descriptor, method, query, service.annotations?.[method]).annotations,
+              ),
+            ),
+          ),
+        },
         description: supportsTypeScript()
           ? `${EXECUTE_DESCRIPTION}\n\nTypeScript type annotations are allowed (stripped before running; enum/namespace are not).`
           : `${EXECUTE_DESCRIPTION}\n\nPlain JavaScript only.`,

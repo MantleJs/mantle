@@ -48,6 +48,23 @@ export interface McpPromptDefinition {
   ) => Promise<string | { description?: string; messages: McpPromptMessage[] }>;
 }
 
+/**
+ * MCP tool annotations: hints a client uses to decide, e.g., whether to ask the user before a call.
+ * Hints only, never enforcement: the hook pipeline still decides every call.
+ */
+export interface McpToolAnnotations {
+  /** Human-readable name. */
+  title?: string;
+  /** The tool changes nothing. */
+  readOnlyHint?: boolean;
+  /** The tool may destroy or overwrite data (meaningful when not read-only). */
+  destructiveHint?: boolean;
+  /** Repeating the call with the same arguments has no further effect. */
+  idempotentHint?: boolean;
+  /** The tool reaches outside a closed domain (the web, other systems). */
+  openWorldHint?: boolean;
+}
+
 /** App-authored (composite/task-level) tool, e.g. chaining two service calls. */
 export interface McpToolDefinition {
   /** Tool name. Colliding with a generated tool name (or another custom tool) throws `BadRequest`. */
@@ -55,6 +72,8 @@ export interface McpToolDefinition {
   description: string;
   /** JSON Schema for the tool arguments (a TypeBox object schema works as-is). */
   inputSchema: unknown;
+  /** Listed as the tool's `annotations` as given; none when omitted. */
+  annotations?: McpToolAnnotations;
   handler: (args: unknown, ctx: McpToolContext) => Promise<unknown>;
 }
 
@@ -84,6 +103,8 @@ export interface McpExposedService {
   methods: string[];
   /** `app.service(path).describe()` — the same metadata the generated tools are built from. */
   descriptor: ServiceDescriptor;
+  /** Per-method annotation overrides from `McpOptions.annotations` (pass to `describeServiceMethod()`). */
+  annotations?: Record<string, McpToolAnnotations>;
 }
 
 /** Input to `McpCodeModeProvider.build()`. */
@@ -142,6 +163,12 @@ export interface McpOptions {
   resources?: McpResourceDefinition[];
   /** App-authored prompt templates. The `prompts` capability is only declared when non-empty. */
   prompts?: McpPromptDefinition[];
+  /**
+   * Per-method tool annotation overrides, by service path then method, merged over the defaults
+   * (see the README's annotation table), e.g. `{ articles: { remove: { destructiveHint: false } } }`.
+   * A path or method not in the expose map throws `BadRequest` when the server is built.
+   */
+  annotations?: Record<string, Record<string, McpToolAnnotations>>;
   /** find() result guardrails. @default { defaultLimit: 25, maxLimit: 100 } */
   query?: McpQueryOptions;
   /**

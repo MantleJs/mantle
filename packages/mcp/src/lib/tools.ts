@@ -7,6 +7,7 @@ import type {
   McpOptions,
   McpQueryOptions,
   McpResourceDefinition,
+  McpToolAnnotations,
   McpToolDefinition,
 } from "./types.js";
 import { DEFAULT_FIND_LIMIT, DEFAULT_MAX_FIND_LIMIT } from "./types.js";
@@ -19,6 +20,7 @@ export interface ToolEntry {
   description: string;
   inputSchema: JsonObject;
   outputSchema?: JsonObject;
+  annotations?: McpToolAnnotations;
   run(args: JsonObject, params: ServiceParams): Promise<{ result: unknown; note?: string }>;
 }
 
@@ -41,6 +43,8 @@ export interface McpMethodSchema {
   description: string;
   inputSchema: JsonObject;
   outputSchema?: JsonObject;
+  /** Defaults by method (see `defaultAnnotations()`), with the expose-map overrides merged over them. */
+  annotations: McpToolAnnotations;
 }
 
 /** The structured query argument accepted by generated find/get/remove tools. */
@@ -74,14 +78,29 @@ export function buildToolTable(app: MantleApplication, options: McpOptions, regi
   const tools = new Map<string, ToolEntry>();
   const exposed: McpExposedService[] = [];
 
+  const overrides = resolveAnnotationOverrides(
+    options.annotations,
+    exposeMap.map(([path]) => path),
+  );
   for (const [path, methodsSpec] of exposeMap) {
     const descriptor = describeService(app, path);
     const methods = resolveMethods(descriptor, methodsSpec);
-    exposed.push({ path, methods, descriptor });
+    const annotations = overrides.get(path);
+    for (const method of Object.keys(annotations ?? {})) {
+      if (!methods.includes(method)) {
+        throw new BadRequest(
+          `mcp() annotations name method '${method}' on service '${path}', which the expose map does not expose`,
+          undefined,
+          undefined,
+          `Exposed methods: ${methods.join(", ")}.`,
+        );
+      }
+    }
+    exposed.push({ path, methods, descriptor, ...(annotations !== undefined ? { annotations } : {}) });
     // Code and layered mode replace the per-method tools — the expose map still governs what they see.
     if (mode === "code" || mode === "layered") continue;
     for (const method of methods) {
-      const entry = buildServiceTool(app, descriptor, method, limits);
+      const entry = buildServiceTool(app, descriptor, method, limits, annotations?.[method]);
       tools.set(entry.name, entry);
     }
   }
@@ -182,6 +201,78 @@ function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** `McpOptions.annotations` keyed by normalized path; a path outside the expose map throws. */
+function resolveAnnotationOverrides(
+  annotations: McpOptions["annotations"],
+  exposedPaths: string[],
+): Map<string, Record<string, McpToolAnnotations>> {
+  const resolved = new Map<string, Record<string, McpToolAnnotations>>();
+  for (const [rawPath, methods] of Object.entries(annotations ?? {})) {
+    const path = rawPath.replace(/^\//, "");
+    if (!exposedPaths.includes(path)) {
+      throw new BadRequest(
+        `mcp() annotations name service '${path}', which the expose map does not expose`,
+        undefined,
+        undefined,
+        "Annotate only services listed in mcp({ services }).",
+      );
+    }
+    resolved.set(path, methods);
+  }
+  return resolved;
+}
+
+/** Default hints per method (PRD spec 9). `openWorldHint` is always false: a Mantle service is a closed domain. */
+const METHOD_HINTS: Record<string, Pick<McpToolAnnotations, "readOnlyHint" | "destructiveHint" | "idempotentHint">> = {
+  find: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+  get: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+  create: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+  update: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
+  patch: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
+  remove: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
+};
+/** Custom methods: conservative — may write, may destroy, not safe to repeat. */
+const CUSTOM_HINTS = { readOnlyHint: false, destructiveHint: true, idempotentHint: false };
+
+const TITLE_VERBS: Record<string, string> = {
+  find: "Find",
+  get: "Get",
+  create: "Create",
+  update: "Update",
+  patch: "Patch",
+  remove: "Remove",
+};
+
+/**
+ * The default annotations for one service method, before overrides. A method an idempotency guard
+ * protects (`descriptor.idempotentMethods`, e.g. `create` under `idempotency()`) is idempotent: a
+ * retry with the same key replays the first result.
+ */
+export function defaultAnnotations(descriptor: ServiceDescriptor, method: string): McpToolAnnotations {
+  const verb = TITLE_VERBS[method];
+  const hints = METHOD_HINTS[method] ?? CUSTOM_HINTS;
+  return {
+    title: verb !== undefined ? `${verb} ${descriptor.path}` : `${descriptor.path}: ${method}`,
+    ...hints,
+    ...(descriptor.idempotentMethods?.includes(method) ? { idempotentHint: true } : {}),
+    openWorldHint: false,
+  };
+}
+
+/**
+ * Hints for one tool that can reach several methods (layered `call`, code mode's `execute`): read-only
+ * and idempotent only if every method is, destructive or open-world if any is. Never weaker than the
+ * riskiest method.
+ */
+export function combineAnnotations(annotations: McpToolAnnotations[]): McpToolAnnotations {
+  return {
+    readOnlyHint: annotations.every((hints) => hints.readOnlyHint === true),
+    destructiveHint: annotations.some((hints) => hints.readOnlyHint !== true && hints.destructiveHint !== false),
+    idempotentHint: annotations.every((hints) => hints.idempotentHint === true),
+    openWorldHint: annotations.some((hints) => hints.openWorldHint !== false),
+  };
+}
+
 function describeService(app: MantleApplication, path: string): ServiceDescriptor {
   try {
     return app.service(path).describe();
@@ -243,7 +334,19 @@ export function describeServiceMethod(
   descriptor: ServiceDescriptor,
   method: string,
   limits: Required<McpQueryOptions>,
+  annotations?: McpToolAnnotations,
 ): McpMethodSchema {
+  return {
+    ...describeMethodShape(descriptor, method, limits),
+    annotations: { ...defaultAnnotations(descriptor, method), ...annotations },
+  };
+}
+
+function describeMethodShape(
+  descriptor: ServiceDescriptor,
+  method: string,
+  limits: Required<McpQueryOptions>,
+): Omit<McpMethodSchema, "annotations"> {
   const path = descriptor.path;
   const name = toolName(path, method);
   const operators = descriptor.capabilities?.operators;
@@ -392,8 +495,9 @@ function buildServiceTool(
   descriptor: ServiceDescriptor,
   method: string,
   limits: FindLimits,
+  annotations?: McpToolAnnotations,
 ): ToolEntry {
-  const schema = describeServiceMethod(descriptor, method, limits);
+  const schema = describeServiceMethod(descriptor, method, limits, annotations);
   const run = createServiceMethodRunner(app, descriptor, method, limits);
   return {
     ...schema,
@@ -461,6 +565,7 @@ function buildCustomTool(app: MantleApplication, definition: McpToolDefinition):
   return {
     name: definition.name,
     description: definition.description,
+    ...(definition.annotations !== undefined ? { annotations: definition.annotations } : {}),
     inputSchema:
       inputSchema !== null && typeof inputSchema === "object" && !Array.isArray(inputSchema)
         ? (inputSchema as JsonObject)

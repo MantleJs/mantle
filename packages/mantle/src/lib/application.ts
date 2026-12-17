@@ -310,6 +310,15 @@ class ServiceHandleImpl<T> implements ServiceHandle<T> {
       (hook) => typeof (hook as { authStrategy?: unknown }).authStrategy === "string",
     );
 
+    // Idempotency guards (e.g. @mantlejs/idempotency) mark themselves with the methods they protect.
+    const before = (this.hookConfig.before ?? {}) as Record<string, HookFunction<T>[] | undefined>;
+    const idempotentMethods = this.options.methods.filter((method) =>
+      [...(before["all"] ?? []), ...(before[method] ?? [])].some((hook) => {
+        const marker = (hook as { idempotentMethods?: unknown }).idempotentMethods;
+        return Array.isArray(marker) && marker.includes(method);
+      }),
+    );
+
     return {
       path: this.path,
       methods: [...this.options.methods],
@@ -317,6 +326,7 @@ class ServiceHandleImpl<T> implements ServiceHandle<T> {
       ...(this.schema !== undefined ? { schema: this.schema } : {}),
       ...(capabilities !== undefined ? { capabilities } : {}),
       authRequired,
+      ...(idempotentMethods.length > 0 ? { idempotentMethods } : {}),
     };
   }
 }

@@ -80,9 +80,15 @@ type ArticlesQuery = {
 
 declare const mantle: {
   articles: {
-    /** Find articles records matching a query. Results are paginated — … */
+    /**
+     * Find articles records matching a query. Results are paginated — …
+     * @readOnly @idempotent
+     */
     find(query?: ArticlesQuery): Promise<ArticlesRecord[] | Paginated<ArticlesRecord>>;
-    /** Get a single articles record by id. */
+    /**
+     * Get a single articles record by id.
+     * @readOnly @idempotent
+     */
     get(id: Id, query?: ArticlesIdQuery): Promise<ArticlesRecord>;
   };
 };
@@ -93,6 +99,7 @@ The same module (for the session) is served as the **`mantle://code/api.d.ts`** 
 - **One source of truth.** Every parameter and return type is converted from the exact JSON Schema `@mantlejs/mcp` lists the per-method tool with (`describeServiceMethod()`), so code mode and tool mode can't drift. Record types come from the schema attached in `app.use()`; services without one get `{ [key: string]: unknown }`.
 - **Operators match the adapter.** The `where` type offers exactly the operators the repository's `describe().capabilities.operators` reports.
 - **Paths are keys, verbatim.** `mantle.articles`, `mantle["blog-posts"]`, `mantle["admin/reports"]` — no aliasing, so there's never a collision or a renamed path to guess.
+- **Hints as JSDoc tags.** `@readOnly`, `@destructive`, and `@idempotent` mirror the [tool annotations](../mcp/README.md#tool-annotations) tool mode lists for the same method, overrides and idempotency guards included. `search_api` is annotated read-only; `execute` carries the riskiest exposed method's hints (read-only only when every exposed method is).
 - **Signatures:** `find(query?)`, `get(id, query?)`, `remove(id, query?)`, `create(data)`, `update(id, data)`, `patch(id, data)`, custom methods `(data?)` — the same argument objects tool mode takes, positionally.
 
 ### `execute({ code })`

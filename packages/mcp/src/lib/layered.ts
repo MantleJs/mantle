@@ -2,8 +2,14 @@ import type { CapabilityScope, MantleApplication, ServiceParams } from "@mantlej
 import { NotFound, matchesCapabilityScope } from "@mantlejs/mantle";
 import { resolveAgentScope } from "./agent-scope.js";
 import type { McpMethodRunner, McpMethodSchema, ToolEntry } from "./tools.js";
-import { createServiceMethodRunner, describeServiceMethod, toolName, validateToolArgs } from "./tools.js";
-import type { McpExposedService, McpQueryOptions } from "./types.js";
+import {
+  combineAnnotations,
+  createServiceMethodRunner,
+  describeServiceMethod,
+  toolName,
+  validateToolArgs,
+} from "./tools.js";
+import type { McpExposedService, McpQueryOptions, McpToolAnnotations } from "./types.js";
 
 interface LayeredMethod {
   schema: McpMethodSchema;
@@ -29,6 +35,8 @@ export interface LayeredMethodDescription {
   description: string;
   inputSchema: Record<string, unknown>;
   outputSchema?: Record<string, unknown>;
+  /** The annotations tool mode lists on this method's tool. */
+  annotations: McpToolAnnotations;
 }
 
 const LIST_SERVICES_DESCRIPTION =
@@ -66,7 +74,10 @@ export function buildLayeredTools(
           service.methods.map((method) => [
             method,
             {
-              schema: layeredSchema(describeServiceMethod(service.descriptor, method, limits), service.path),
+              schema: layeredSchema(
+                describeServiceMethod(service.descriptor, method, limits, service.annotations?.[method]),
+                service.path,
+              ),
               run: createServiceMethodRunner(app, service.descriptor, method, limits),
             },
           ]),
@@ -98,6 +109,7 @@ export function buildLayeredTools(
   const listServices: ToolEntry = {
     name: "list_services",
     description: LIST_SERVICES_DESCRIPTION,
+    annotations: { title: "List services", ...READ_ONLY_HINTS },
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -134,6 +146,7 @@ export function buildLayeredTools(
   const describeService: ToolEntry = {
     name: "describe_service",
     description: DESCRIBE_SERVICE_DESCRIPTION,
+    annotations: { title: "Describe a service", ...READ_ONLY_HINTS },
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -159,8 +172,14 @@ export function buildLayeredTools(
             `Methods: ${visible.join(", ")}.`,
           );
         }
-        const { description, inputSchema, outputSchema } = entry.schema;
-        return { method, description, inputSchema, ...(outputSchema !== undefined ? { outputSchema } : {}) };
+        const { description, inputSchema, outputSchema, annotations } = entry.schema;
+        return {
+          method,
+          description,
+          inputSchema,
+          ...(outputSchema !== undefined ? { outputSchema } : {}),
+          annotations,
+        };
       });
       return { result: { path: service.path, methods } };
     },
@@ -169,6 +188,12 @@ export function buildLayeredTools(
   const call: ToolEntry = {
     name: "call",
     description: CALL_DESCRIPTION,
+    annotations: {
+      title: "Call a service method",
+      ...combineAnnotations(
+        [...services.values()].flatMap((service) => [...service.methods.values()].map((m) => m.schema.annotations)),
+      ),
+    },
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -201,6 +226,8 @@ export function buildLayeredTools(
 
   return [listServices, describeService, call];
 }
+
+const READ_ONLY_HINTS = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 
 /**
  * Tool-mode descriptions can point at sibling tools ("use articles_patch for partial changes"),

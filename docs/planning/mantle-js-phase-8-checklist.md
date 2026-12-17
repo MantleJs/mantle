@@ -159,8 +159,13 @@ runs in four stages:
       knowledge-base `/mcp-layered` endpoint with a size spec (8,771 → 1,661 bytes). mcp and knowledge-base
       READMEs, agents guide. See "As built" under PRD spec 8.
 
-- [ ] **13. Tool annotations** _(PRD spec 9)_
+- [x] **13. Tool annotations** _(PRD spec 9)_
       **Accept:** table-driven spec; override spec; code-mode declarations snapshot updated.
+      **Done (2026-12-16):** `annotations.spec.ts` (table-driven defaults, idempotency-guard marker, overrides and
+      their validation, app-authored passthrough, layered `describe_service` equal to tool mode, `call` hints,
+      `combineAnnotations()`); `ServiceDescriptor.idempotentMethods` specs in mantle and idempotency; code-mode
+      `execute`/`search_api` hints and JSDoc tags, declarations snapshot updated. mcp, mcp-code, idempotency, and
+      mantle READMEs, agents guide. See "As built" under PRD spec 9.
 
 - [ ] **14. Idempotency-key passthrough** _(PRD spec 10; after item 9)_
       **Accept:** agent retries a `create` with the same key → one record, replayed result.
