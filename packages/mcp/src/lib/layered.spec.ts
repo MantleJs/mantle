@@ -143,7 +143,7 @@ describe("describe_service", () => {
         const tool = tools.find((entry) => entry.name === `${path}_${described.method}`);
         expect(tool).toBeDefined();
         // Same text, except sibling-tool names become method names (no articles_patch tool here).
-        expect(described.description).toBe(tool?.description.replace(`${path}_patch`, "the patch method"));
+        expect(described.description).toBe(tool?.description?.replace(`${path}_patch`, "the patch method"));
         expect(described.inputSchema).toEqual(tool?.inputSchema);
         expect(described.outputSchema).toEqual(tool?.outputSchema);
       }
