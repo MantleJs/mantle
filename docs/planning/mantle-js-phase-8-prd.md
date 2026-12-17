@@ -374,6 +374,25 @@ shutting down. Both are Phase 9 backlog.
 `hook-pipeline-equivalence.spec.ts`; context-size comparison recorded in the README (tools listed on
 `tools/list` for the knowledge-base example, eager vs layered).
 
+**As built (2026-12-16):** as specified, with these decisions. *Argument validation* is a top-level check
+(`validateToolArgs()`: object, `required` keys, no unknown keys under `additionalProperties: false`, each key's JSON
+type) rather than full JSON Schema, which would need a validator dependency; the record's own fields stay with the
+service's schema hooks. Tool mode now runs the same check, so "the same error tool mode would give" holds by
+construction: a tool-mode call with an unknown top-level argument, previously ignored, is now a `BadRequest`.
+*Scope filtering is display only*, like code mode's: `list_services`/`describe_service` hide out-of-scope methods
+(and services left with none; an out-of-scope path answers `NotFound` like an unknown one), but `call` on an exposed
+out-of-scope method still dispatches, so `authorizeAgent()` denies it with tool mode's `Forbidden`. That keeps
+decisions identical across modes. A path or method outside the expose map answers `NotFound` without dispatching.
+`resolveAgentScope()` moved from `mcp-code` into `@mantlejs/mcp` and is exported, so both modes narrow by one rule.
+*Service descriptions* come from the schema's `description`/`title`, else `The {path} service.`; `ServiceDescriptor`
+has no description field. `call` sets `params.mcp = { mode: "layered" }`, matching code mode's tag. `codeMode` is
+ignored in layered mode. *Three-way equivalence* is split by package boundary: `@mantlejs/mcp` cannot import
+`mcp-code`, so `hook-pipeline-equivalence.spec.ts` covers REST/tools/layered and `mcp-code`'s
+`code-mode-security.spec.ts` covers tools/layered/code. *Context size:* the knowledge-base example gained a
+`/mcp-layered` endpoint; `tools/list` is 8,771 bytes eager vs 1,661 layered. *Descriptions* are tool mode's, except
+that a sibling tool's name (`update`'s "use `articles_patch`") becomes the method's name, since layered mode has no
+such tool. Tool annotations arrive with spec 9.
+
 #### 9. Tool annotations
 
 Every generated tool (tool mode, layered `describe_service`) carries MCP tool annotations:

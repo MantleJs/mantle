@@ -1,7 +1,9 @@
+export { resolveAgentScope } from "./lib/agent-scope.js";
+export type { LayeredMethodDescription, LayeredServiceSummary } from "./lib/layered.js";
 export { mcp, startMcp } from "./lib/mcp.js";
 export type { McpServerFactory, StartMcpOptions } from "./lib/mcp.js";
 export { buildQuerySchema } from "./lib/query-schema.js";
-export { createServiceMethodRunner, describeServiceMethod, toolName } from "./lib/tools.js";
+export { createServiceMethodRunner, describeServiceMethod, toolName, validateToolArgs } from "./lib/tools.js";
 export type { McpMethodRunner, McpMethodSchema } from "./lib/tools.js";
 export type {
   McpCodeModeInput,

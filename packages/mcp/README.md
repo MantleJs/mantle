@@ -40,6 +40,7 @@ Tools are generated from `ServiceHandle.describe()` and named `{path}_{method}` 
 - **`find`** takes a structured `query` (`where` / `limit` / `skip` / `sort` / `select`). The `where` operator set is constrained to the adapter's `describe().capabilities.operators` — an agent is never offered `$ilike` against an adapter that rejects it.
 - **`create`/`update`/`patch`** take `data` typed by the schema attached in `app.use()` (`patch` gets the all-optional variant); services without a schema still get tools with a generic object schema.
 - **`get`/`remove`** take `id`; `update`/`remove` descriptions carry destructive-operation notes.
+- **Arguments are checked before dispatch** against the tool's input schema at the top level: required keys present, no unknown keys, each key's JSON type. A malformed call gets a `BadRequest` such as `Invalid arguments for users.get: missing required 'id'`, with the accepted keys in `hint`. The record's own fields are the service's job: its schema-validation hooks run for every caller.
 
 ### Hook-pipeline dispatch
 
@@ -181,15 +182,42 @@ mcp({
 
 The `prompts` capability is only declared when at least one prompt is defined; duplicate names fail at configure time.
 
+### Layered mode
+
+With many services, one tool per method makes `tools/list` big, and an agent pays for every schema before its first call. `mode: "layered"` lists three tools instead, and the agent loads a service's schemas only when it needs them:
+
+| Tool               | Input                       | Returns                                                                                                                                                                 |
+| ------------------ | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_services`    | `{ query?: string }`        | `{ services: [{ path, description, methods }] }`. `query` keeps services whose path, description, or methods match every keyword.                                       |
+| `describe_service` | `{ path, methods?: [...] }` | `{ path, methods: [{ method, description, inputSchema, outputSchema? }] }`: the schemas tool mode lists for those tools (descriptions name sibling methods, not tools). |
+| `call`             | `{ path, method, args? }`   | The method's result. `args` is what the method's own tool takes (`{ query }`, `{ id }`, `{ data }`, `{ id, data }`).                                                    |
+
+```typescript
+mcp({
+  transport: "http",
+  mode: "layered",
+  services: { articles: ["find", "get", "create", "update"], comments: ["find", "get"] },
+});
+```
+
+- **Same metadata, runner, and hooks as tool mode.** `describe_service` is built from `describeServiceMethod()`, and `call` runs `createServiceMethodRunner()` after the same argument check, so a call is accepted or rejected exactly as the method's own tool would be, with the same error. Calls carry `params.mcp = { mode: "layered" }`. Specs assert identical decisions across REST, tool mode, layered mode, and code mode.
+- **An agent is never shown what it can't call.** With an agent token (`@mantlejs/auth`'s `issueAgentToken()`), `list_services` and `describe_service` hide the methods outside its scope, and services left with none. An out-of-scope path answers `NotFound`, like an unknown one. This is display only: `call` on an exposed but out-of-scope method still dispatches, and `authorizeAgent()` denies it with the `Forbidden` tool mode returns. A path or method outside the expose map answers `NotFound` and never dispatches.
+- **Stateless.** Every answer comes from the request's own params, so it works over the single-shot HTTP endpoint with no session.
+- A service's one-line description is its schema's `description` (or `title`), falling back to `The {path} service.`
+- App-authored tools may not be named `list_services`, `describe_service`, or `call` in this mode. `codeMode` is ignored.
+
+**Context size.** For the [knowledge-base example](../../examples/knowledge-base/README.md)'s expose map (4 services, 9 methods), `tools/list` is **8,771 bytes** in tool mode and **1,661 bytes** in layered mode, about 81% smaller (`examples/knowledge-base/api/src/app.spec.ts` checks it stays under half). Layered `tools/list` stays the same size however many services you expose; each `describe_service` answer costs about what those methods' tools would have.
+
 ### Code mode
 
 Instead of one tool per method, a server can give the agent a typed API it writes a short script against. Many service calls then run in one round trip, and intermediate results stay out of the model's context. The sandbox lives in a separate package, **[`@mantlejs/mcp-code`](../mcp-code/README.md)** (experimental), which plugs in through the `codeMode` option — `mcp({ …, codeMode: codeMode() })`. `@mantlejs/mcp` itself has no sandbox dependency.
 
-| `mode`    | Tools listed                                                                                                  |
-| --------- | ------------------------------------------------------------------------------------------------------------- |
-| `"tools"` | One generated tool per exposed method. The default when no `codeMode` provider is set, and today's behavior.  |
-| `"code"`  | The provider's tools only; the generated per-method tools are suppressed. The default when `codeMode` is set. |
-| `"both"`  | Generated tools plus the provider's tools.                                                                    |
+| `mode`      | Tools listed                                                                                                  |
+| ----------- | ------------------------------------------------------------------------------------------------------------- |
+| `"tools"`   | One generated tool per exposed method. The default when no `codeMode` provider is set, and today's behavior.  |
+| `"layered"` | `list_services`, `describe_service`, `call` — see [Layered mode](#layered-mode). Ignores `codeMode`.          |
+| `"code"`    | The provider's tools only; the generated per-method tools are suppressed. The default when `codeMode` is set. |
+| `"both"`    | Generated tools plus the provider's tools.                                                                    |
 
 App-authored `tools`, `resources`, `prompts`, and event resources are registered in every mode. `mode: "code"` or `"both"` without a provider fails at configure time with a `BadRequest`.
 
@@ -213,8 +241,8 @@ interface McpCodeModeSurface {
 ```
 
 - **Same rules as app-authored tools and resources.** A provider tool whose name collides with any registered tool fails the boot, and so does a provider resource URI that duplicates another or uses `mantle://events/`. In `"code"` mode the generated tools aren't registered, so their names are free.
-- **Same metadata and dispatch as tool mode.** `describeServiceMethod(descriptor, method, query)` and `buildQuerySchema(operators, limits)` are exported — the exact helpers the generated tools are built from, so a provider's typed API cannot drift from the tool schemas. `createServiceMethodRunner(app, descriptor, method, query)` is the runner every generated tool executes (find-limit clamp, structured-query translation, id checks); a provider dispatching through it behaves exactly like tool mode.
-- **Per-session behavior lives in the handlers.** The surface is built once and shared by every session. Tool handlers and resource `read` functions receive the session's `McpToolContext.params` on every call, which is where a provider narrows what a given agent sees. Enforcement still happens in the hook pipeline, because every inner `dispatch()` runs the target service's hooks.
+- **Same metadata and dispatch as tool mode.** `describeServiceMethod(descriptor, method, query)` and `buildQuerySchema(operators, limits)` are exported — the exact helpers the generated tools are built from, so a provider's typed API cannot drift from the tool schemas. `createServiceMethodRunner(app, descriptor, method, query)` is the runner every generated tool executes (find-limit clamp, structured-query translation, id checks); a provider dispatching through it behaves exactly like tool mode. `validateToolArgs(inputSchema, args, label)` is the argument check tool mode and layered `call` run first.
+- **Per-session behavior lives in the handlers.** The surface is built once and shared by every session. Tool handlers and resource `read` functions receive the session's `McpToolContext.params` on every call, which is where a provider narrows what a given agent sees. `resolveAgentScope(app, params)` returns the session's agent-token scope (or `undefined`), the same rule layered mode narrows by. Enforcement still happens in the hook pipeline, because every inner `dispatch()` runs the target service's hooks.
 
 ---
 
@@ -222,19 +250,19 @@ interface McpCodeModeSurface {
 
 ### `mcp(options: McpOptions): MantlePlugin`
 
-| Option       | Type                                      | Default                                  | Description                                                                      |
-| ------------ | ----------------------------------------- | ---------------------------------------- | -------------------------------------------------------------------------------- |
-| `services`   | `Record<string, string[] \| true> \| "*"` | — (required)                             | Deny-by-default expose map.                                                      |
-| `transport`  | `"stdio" \| "http"`                       | — (required)                             | `"http"` mounts on the app's transport; `"stdio"` pairs with `startMcp()`.       |
-| `path`       | `string`                                  | `"/mcp"`                                 | HTTP mount path.                                                                 |
-| `serverInfo` | `{ name?, version? }`                     | `{ name: "mantle", version: "0.0.0" }`   | Identity reported during MCP initialization.                                     |
-| `events`     | `boolean`                                 | `false`                                  | Event resources (`mantle://events/{path}`, last 50 events) for exposed services. |
-| `tools`      | `McpToolDefinition[]`                     | `[]`                                     | App-authored composite tools.                                                    |
-| `resources`  | `McpResourceDefinition[]`                 | `[]`                                     | App-authored read-only resources.                                                |
-| `prompts`    | `McpPromptDefinition[]`                   | `[]`                                     | App-authored prompt templates.                                                   |
-| `query`      | `{ defaultLimit?, maxLimit? }`            | `{ defaultLimit: 25, maxLimit: 100 }`    | `find` result guardrails.                                                        |
-| `mode`       | `"tools" \| "code" \| "both"`             | `"code"` with `codeMode`, else `"tools"` | Tool surface — see [Code mode](#code-mode).                                      |
-| `codeMode`   | `McpCodeModeProvider`                     | —                                        | Code-mode provider (e.g. from `@mantlejs/mcp-code`).                             |
+| Option       | Type                                       | Default                                  | Description                                                                      |
+| ------------ | ------------------------------------------ | ---------------------------------------- | -------------------------------------------------------------------------------- |
+| `services`   | `Record<string, string[] \| true> \| "*"`  | — (required)                             | Deny-by-default expose map.                                                      |
+| `transport`  | `"stdio" \| "http"`                        | — (required)                             | `"http"` mounts on the app's transport; `"stdio"` pairs with `startMcp()`.       |
+| `path`       | `string`                                   | `"/mcp"`                                 | HTTP mount path.                                                                 |
+| `serverInfo` | `{ name?, version? }`                      | `{ name: "mantle", version: "0.0.0" }`   | Identity reported during MCP initialization.                                     |
+| `events`     | `boolean`                                  | `false`                                  | Event resources (`mantle://events/{path}`, last 50 events) for exposed services. |
+| `tools`      | `McpToolDefinition[]`                      | `[]`                                     | App-authored composite tools.                                                    |
+| `resources`  | `McpResourceDefinition[]`                  | `[]`                                     | App-authored read-only resources.                                                |
+| `prompts`    | `McpPromptDefinition[]`                    | `[]`                                     | App-authored prompt templates.                                                   |
+| `query`      | `{ defaultLimit?, maxLimit? }`             | `{ defaultLimit: 25, maxLimit: 100 }`    | `find` result guardrails.                                                        |
+| `mode`       | `"tools" \| "layered" \| "code" \| "both"` | `"code"` with `codeMode`, else `"tools"` | Tool surface — see [Layered mode](#layered-mode) and [Code mode](#code-mode).    |
+| `codeMode`   | `McpCodeModeProvider`                      | —                                        | Code-mode provider (e.g. from `@mantlejs/mcp-code`).                             |
 
 ### `startMcp(app, options?): Promise<Server>`
 

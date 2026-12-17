@@ -87,6 +87,22 @@ export function createApp(config: AppConfig = {}): MantleApplication {
         },
       }),
     )
+    // The same expose map in MCP layered mode: three tools (list_services, describe_service, call)
+    // instead of nine, so tools/list stays small however many services are exposed. Same schemas,
+    // same runner, same hooks as /mcp — the agent just loads a service's schemas when it needs them.
+    .configure(
+      mcp({
+        transport: "http",
+        path: "/mcp-layered",
+        mode: "layered",
+        services: {
+          articles: ["find", "get", "create", "update"],
+          search: ["similar"],
+          comments: ["find", "get"],
+          activity: ["find", "get"],
+        },
+      }),
+    )
     // The same services in MCP code mode (@mantlejs/mcp-code), read-only, on a second endpoint:
     // the agent gets search_api + execute and writes one script against a typed `mantle` API
     // instead of chaining tool calls. Every call inside the script still runs each service's

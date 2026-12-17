@@ -1,6 +1,6 @@
 ---
 title: Agents (MCP)
-description: Expose services to AI agents over the Model Context Protocol — per-method tools or code mode — with scoped agent tokens and an audit trail, all through the same hook pipeline as every other caller.
+description: Expose services to AI agents over the Model Context Protocol — per-method tools, layered mode, or code mode — with scoped agent tokens and an audit trail, all through the same hook pipeline as every other caller.
 sidebar:
   order: 3
 ---
@@ -8,8 +8,8 @@ sidebar:
 Mantle treats an AI agent as one more transport. An agent connects over the
 [Model Context Protocol](https://modelcontextprotocol.io), and every call it makes runs the target service's
 **full hook pipeline** — authentication, validation, events, auditing — exactly like a REST call. There is no
-agent-only path that skips your rules; specs assert that HTTP, MCP tool mode, and MCP code mode make identical
-accept/reject decisions for the same hook chain.
+agent-only path that skips your rules; specs assert that HTTP, MCP tool mode, layered mode, and code mode make
+identical accept/reject decisions for the same hook chain.
 
 Four pieces work together:
 
@@ -40,6 +40,24 @@ Nothing is exposed unless the expose map says so; an unknown path or method fail
 method becomes a tool (`articles_find`, `users_get`, …) whose input schema comes from the service's schema and its
 adapter's `describe().capabilities` — an agent is never offered a query operator the adapter would reject. Errors
 come back as MCP tool errors carrying `MantleError.toJSON()`, `hint` included, so the agent can correct itself.
+
+## Layered mode
+
+With many services, one tool per method makes `tools/list` big: the agent pays for every schema before its first
+call. `mode: "layered"` lists three tools instead:
+
+- `list_services` returns the paths this session can call, each with a one-line description and its methods;
+- `describe_service` returns the input schemas of the methods the agent needs, exactly as tool mode lists them;
+- `call` runs `{ path, method, args }` through the same runner, argument check, and hooks as the method's own tool.
+
+```typescript
+app.configure(mcp({ transport: "http", mode: "layered", services: { articles: true, comments: ["find"] } }));
+```
+
+For the knowledge-base example's 9 methods, `tools/list` drops from 8,771 bytes to 1,661, and it stays that size
+however many services you add. With an agent token, `list_services` and `describe_service` show only what the
+token's scope allows. Enforcement still happens in `authorizeAgent()`, so an out-of-scope `call` gets the same
+`Forbidden` tool mode returns. Layered mode is stateless and works over the single-shot HTTP endpoint.
 
 ## Code mode
 

@@ -12,7 +12,8 @@ import { mcp } from "./mcp.js";
  * `HookContext.provider`? This registers one service with a real `authenticate("jwt")` hook (from
  * `@mantlejs/auth` — not a stand-in) plus a small authorization hook, and calls it once via REST
  * and once via MCP with equivalent credentials for three cases: no credentials, wrong role, and
- * the right role.
+ * the right role. Layered mode (`call`, mounted on a second endpoint) must reach the same decision
+ * through the same hooks as the method's own tool.
  */
 
 interface Article extends Record<string, unknown> {
@@ -55,6 +56,7 @@ function buildApp(observations: Observation[]): MantleApplication {
   const app = mantle();
   app.configure(http());
   app.configure(mcp({ services: { articles: true }, transport: "http" }));
+  app.configure(mcp({ services: { articles: true }, transport: "http", path: "/mcp-layered", mode: "layered" }));
   app.set("auth", FAKE_ENGINE);
   app.use(
     "articles",
@@ -72,15 +74,35 @@ async function getRest(app: MantleApplication, headers: Record<string, string> =
   return fetchHandler(new Request("http://localhost/articles", { headers }));
 }
 
-async function callMcpTool(app: MantleApplication, headers: Record<string, string> = {}): Promise<Response> {
+async function postToolCall(
+  app: MantleApplication,
+  path: string,
+  params: Record<string, unknown>,
+  headers: Record<string, string>,
+): Promise<Response> {
   const fetchHandler = app.get<FetchHandler>("fetchHandler");
   return fetchHandler(
-    new Request("http://localhost/mcp", {
+    new Request(`http://localhost${path}`, {
       method: "POST",
       headers: { "content-type": "application/json", ...headers },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "articles_find", arguments: {} } }),
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params }),
     }),
   );
+}
+
+async function callMcpTool(app: MantleApplication, headers: Record<string, string> = {}): Promise<Response> {
+  return postToolCall(app, "/mcp", { name: "articles_find", arguments: {} }, headers);
+}
+
+/** The same find, through layered mode's `call` tool. */
+async function callLayered(app: MantleApplication, headers: Record<string, string> = {}): Promise<JsonRpcResponse> {
+  const response = await postToolCall(
+    app,
+    "/mcp-layered",
+    { name: "call", arguments: { path: "articles", method: "find", args: {} } },
+    headers,
+  );
+  return (await response.json()) as JsonRpcResponse;
 }
 
 function mcpToolError(body: JsonRpcResponse): Record<string, unknown> {
@@ -100,8 +122,9 @@ describe("MCP vs HTTP hook-pipeline equivalence", () => {
     expect(mcpRes.status).toBe(200); // tool errors are in-band, not a transport error
     const mcpError = mcpToolError((await mcpRes.json()) as JsonRpcResponse);
     expect(mcpError["code"]).toBe(401);
+    expect(mcpToolError(await callLayered(app))).toEqual(mcpError);
 
-    // Neither call reached requireAdmin — authenticate("jwt") rejected both before it ran.
+    // No call reached requireAdmin — authenticate("jwt") rejected all three before it ran.
     expect(observations).toEqual([]);
   });
 
@@ -115,10 +138,12 @@ describe("MCP vs HTTP hook-pipeline equivalence", () => {
     const mcpRes = await callMcpTool(app, { authorization: "Bearer member-token" });
     const mcpError = mcpToolError((await mcpRes.json()) as JsonRpcResponse);
     expect(mcpError["code"]).toBe(403);
+    expect(mcpToolError(await callLayered(app, { authorization: "Bearer member-token" }))).toEqual(mcpError);
 
-    // Both calls reached the same authorization hook and were rejected there — same decision,
+    // All three calls reached the same authorization hook and were rejected there — same decision,
     // only the provider tag differs.
-    expect(observations).toHaveLength(2);
+    expect(observations).toHaveLength(3);
+    expect(observations[2]).toEqual(observations[1]);
     expect(observations[0]?.provider).toBe(observations[0]?.paramsProvider);
     expect(observations[1]?.provider).toBe(observations[1]?.paramsProvider);
     expect(observations[0]?.provider).not.toBe(observations[1]?.provider);
@@ -139,9 +164,14 @@ describe("MCP vs HTTP hook-pipeline equivalence", () => {
     const mcpData = JSON.parse(mcpBody.result?.content?.[0]?.text ?? "{}") as { data: Article[] };
     expect(mcpData.data).toMatchObject([{ title: "Hello" }]);
 
-    // Same accept decision on both calls — the only recorded difference is the provider tag.
-    expect(observations).toHaveLength(2);
-    const [restObservation, mcpObservation] = observations;
+    const layeredBody = await callLayered(app, { authorization: "Bearer admin-token" });
+    expect(layeredBody.result?.isError).toBeUndefined();
+    expect(JSON.parse(layeredBody.result?.content?.[0]?.text ?? "{}")).toEqual(mcpData);
+
+    // Same accept decision on every call — the only recorded difference is the provider tag.
+    expect(observations).toHaveLength(3);
+    const [restObservation, mcpObservation, layeredObservation] = observations;
+    expect(layeredObservation).toEqual(mcpObservation);
     expect(restObservation?.provider).toBe(restObservation?.paramsProvider);
     expect(mcpObservation?.provider).toBe(mcpObservation?.paramsProvider);
     expect(restObservation?.provider).not.toBe(mcpObservation?.provider);
